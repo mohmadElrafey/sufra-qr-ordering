@@ -1,0 +1,155 @@
+import type { AdminError } from "@/shared/admin-protocol";
+import { CONTENT_LIMITS, type Issue } from "@/shared/content-schema";
+
+const dishes = (n: number) => `${n} ${n === 1 ? "dish" : "dishes"}`;
+const { tables, vatPercent, waitMinutes, maxPrice, items, categories } = CONTENT_LIMITS;
+const maxPounds = maxPrice / 100;
+
+const issues: Record<Issue, string> = {
+  required: "Fill this in.",
+  both_languages: "Fill this in too, or leave both languages empty.",
+  too_long: "This is too long.",
+  price: `A whole number of pounds from 1 to ${maxPounds}.`,
+  extra_price: `A whole number of pounds from 0 to ${maxPounds}.`,
+  tables: `A whole number from ${tables.min} to ${tables.max}.`,
+  vat: `A whole number from ${vatPercent.min} to ${vatPercent.max}.`,
+  wait: `A whole number from ${waitMinutes.min} to ${waitMinutes.max}.`,
+  late_after_soon: "Must be more than the first warning.",
+  needs_choice: "Add at least one choice, or delete the group.",
+  too_many_choices: "A dish can have up to 4 groups and 12 choices in total.",
+  too_many_items: `The menu can hold up to ${items} dishes.`,
+  too_many_categories: `The menu can hold up to ${categories} sections.`,
+  nothing_visible: "The site needs at least one visible dish.",
+  other: "Something in the content is not valid.",
+};
+
+const problems: Record<AdminError | "fix_fields", string> = {
+  fix_fields: "Not saved yet. Check the marked fields.",
+  not_configured: "The dashboard is not configured on this server.",
+  signed_out:
+    "You are signed out, so this was not saved. Sign in from another tab, then save again.",
+  wrong_password: "That password is not right.",
+  too_many_attempts: "Too many attempts. Wait ten minutes and try again.",
+  foreign_origin: "The server refused a request from another address.",
+  invalid: "The server did not accept this content.",
+  conflict:
+    "Not saved: the content was changed in another window. The latest version is loaded now. Check it and try again.",
+  storage_unavailable: "Not saved: the server cannot reach its database. Try again.",
+  offline: "Not saved: no connection. Try again.",
+};
+
+export const adminEn = {
+  title: "Dashboard",
+  pageTitle: "Dashboard · Sufra",
+  signIn: {
+    title: "Restaurant dashboard",
+    password: "Password",
+    action: "Sign in",
+    busy: "Signing in",
+  },
+  signOut: "Sign out",
+  closed: {
+    title: "The dashboard is not configured",
+    body: "Set ADMIN_PASSWORD (at least 12 characters) and SESSION_SECRET (at least 32 characters) on the server, then restart it.",
+  },
+  broken: {
+    title: "The content could not be opened",
+    body: "The server cannot reach its database. The site itself stays open with the original menu.",
+  },
+  openSite: "Open the site",
+  overview: {
+    title: "Now on the site",
+    dishes: "Dishes on the menu",
+    soldOut: "Sold out from the start",
+    hidden: "Hidden dishes",
+    demos: "Visitor demos alive now",
+    savedAt: "Last change",
+    never: "None, this is the original",
+  },
+  unreadable:
+    "The saved content could not be read, so the site shows the original. Saving here replaces it.",
+  facts: {
+    title: "Restaurant",
+    edit: "Edit restaurant",
+    name: "Name",
+    tables: "Tables",
+    vat: "VAT",
+    vatField: "VAT, percent",
+    waits: "Waiting time warnings, in minutes",
+    waitsHint: "The ticket turns yellow at the first number and red at the second.",
+    soon: "Nearly late",
+    late: "Late",
+    waitNames: { new: "Not started", preparing: "Until ready", ready: "Ready, not served" },
+    range: (soon: number, late: number) => `${soon}, then ${late} min`,
+  },
+  menu: {
+    title: "Menu",
+    hint: "Every change goes live as soon as it is saved. Orders already placed keep their names and prices.",
+    addCategory: "Add a section",
+    newCategory: "New section",
+    editCategory: "Edit section",
+    addItem: "Add a dish",
+    newItem: "New dish",
+    editItem: "Edit dish",
+    dishes,
+    empty: "No dishes yet, so guests do not see this section.",
+    hidden: "Hidden",
+    soldOut: "Sold out",
+    options: (n: number) => `${n} ${n === 1 ? "choice" : "choices"}`,
+    up: (name: string) => `Move ${name} up`,
+    down: (name: string) => `Move ${name} down`,
+    moved: (name: string, place: number, of: number) => `${name}: ${place} of ${of}`,
+    hide: (name: string) => `Hide ${name}`,
+    show: (name: string) => `Show ${name}`,
+    edit: (name: string) => `Edit ${name}`,
+    delete: (name: string) => `Delete ${name}`,
+  },
+  inLanguage: { en: "in English", ar: "in Arabic" },
+  item: {
+    name: "Name",
+    description: "Description",
+    price: "Price in pounds",
+    category: "Section",
+    soldOut: "Sold out from the start of the day",
+    soldOutHint: "The kitchen can switch it back on in its own screen.",
+    hidden: "Hidden from the site",
+    art: "Drawing",
+    plainArt: "Plain plate",
+    options: "Options",
+    group: (n: number) => `Group ${n}`,
+    kind: "How it works",
+    one: "Guest chooses one",
+    many: "Optional extras",
+    oneHint: "The first choice is selected at the start.",
+    groupName: "Group name",
+    choice: (n: number) => `Choice ${n}`,
+    extra: "Extra price",
+    addChoice: "Add a choice",
+    addGroup: "Add a group",
+  },
+  confirm: {
+    delete: "Delete",
+    title: (name: string) => `Delete ${name}?`,
+    itemBody: "It leaves the menu at once. Orders already placed keep it.",
+    categoryBody: (n: number) =>
+      n === 0 ? "The section is empty." : `${dishes(n)} in it will be deleted too.`,
+    restore: "Restore original data",
+    restoreHint: "Brings back the menu and settings the site came with.",
+    restoreTitle: "Restore the original data?",
+    restoreBody:
+      "All your changes to the restaurant and its menu will be gone. This cannot be undone.",
+  },
+  save: "Save and publish",
+  cancel: "Cancel",
+  dismiss: "Dismiss",
+  saving: "Saving",
+  saved: "Saved. It is live on the site.",
+  unsaved: "You have changes that are not saved.",
+  discard: "Discard them",
+  keepEditing: "Keep editing",
+  signInAgain: "Open sign-in",
+  issues,
+  problems,
+};
+
+export type AdminDictionary = typeof adminEn;

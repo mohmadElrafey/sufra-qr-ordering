@@ -1,10 +1,11 @@
+import { readPublished } from "@/server/content";
 import { createDemo } from "@/server/demos";
 import {
   readJson,
   sendError,
   sendJson,
   sendStorageError,
-  toSnapshot,
+  toFullSnapshot,
   visitorKey,
 } from "@/server/http";
 import { rememberDemoId, rememberedDemoId, requestLocale } from "@/server/session";
@@ -23,18 +24,20 @@ export async function POST(request: Request) {
     const knownId = startOver ? null : await rememberedDemoId();
     const known = knownId && (await store.read(knownId, now));
     if (knownId && known) {
-      return sendJson<CreatedBody>({ id: knownId, snapshot: toSnapshot(known, now) });
+      const snapshot = toFullSnapshot(known, await readPublished(store), now);
+      return sendJson<CreatedBody>({ id: knownId, snapshot });
     }
 
     const created = await createDemo(
       store,
-      visitorKey(request.headers),
+      visitorKey("create", request.headers),
       await requestLocale(),
       now,
     );
     if (!created) return sendError({ code: "too_many_demos" });
     await rememberDemoId(created.id);
-    return sendJson<CreatedBody>({ id: created.id, snapshot: toSnapshot(created.demo, now) });
+    const snapshot = toFullSnapshot(created.demo, created.published, now);
+    return sendJson<CreatedBody>({ id: created.id, snapshot });
   } catch (error) {
     return sendStorageError(error);
   }

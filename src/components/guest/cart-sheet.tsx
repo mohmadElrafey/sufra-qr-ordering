@@ -1,10 +1,10 @@
 "use client";
 
-import { errorText } from "@/components/ui/error-text";
+import { useErrorText } from "@/components/ui/error-text";
 import { useOptionText } from "@/components/order-line-text";
-import { changeQuantity, lineKey, removeLine, roomFor } from "@/domain/cart";
-import { getItem } from "@/domain/menu";
-import { unitPrice } from "@/domain/pricing";
+import { useLive } from "@/client/live-context";
+import { changeQuantity, lineKey, lineUnitPrice, removeLine, roomFor } from "@/domain/cart";
+import { chosenOptions, findItem } from "@/domain/menu";
 import { useI18n } from "@/i18n/provider";
 import { SendButton } from "./cart-bar";
 import { Sheet } from "./sheet";
@@ -14,9 +14,16 @@ import type { Guest } from "./use-guest";
 
 export function CartSheet(props: { guest: Guest; onSend: () => void; onClose: () => void }) {
   const { guest, onSend, onClose } = props;
-  const { t, pick, format, locale } = useI18n();
+  const { t, format } = useI18n();
+  const { menu } = useLive().content;
   const optionText = useOptionText();
-  const { cart, blocked, error } = guest;
+  const errorText = useErrorText();
+  const { cart, problems, error } = guest;
+  const explain = {
+    sold_out: t.guest.lineSoldOut,
+    off_menu: t.guest.lineOffMenu,
+    changed: t.guest.lineChanged,
+  };
 
   return (
     <Sheet
@@ -26,16 +33,16 @@ export function CartSheet(props: { guest: Guest; onSend: () => void; onClose: ()
         <div className="space-y-2">
           {error && (
             <p role="alert" className="text-sm font-semibold text-tomato">
-              {errorText(error, t, locale)}
+              {errorText(error)}
             </p>
           )}
-          {blocked.length > 0 ? (
+          {problems.size > 0 ? (
             <button
               type="button"
-              onClick={() => guest.updateCart((c) => c.filter((l) => !blocked.includes(l.itemId)))}
+              onClick={() => guest.updateCart((c) => c.filter((l) => !problems.has(lineKey(l))))}
               className="min-h-12 w-full rounded-lg border-2 border-tomato px-4 text-lg font-bold text-tomato hover:bg-tomato-tint"
             >
-              {t.guest.removeSoldOut}
+              {t.guest.removeBlocked}
             </button>
           ) : (
             <SendButton className="w-full" disabled={cart.length === 0} onClick={onSend} />
@@ -50,25 +57,30 @@ export function CartSheet(props: { guest: Guest; onSend: () => void; onClose: ()
         <>
           <ul className="divide-y divide-line">
             {cart.map((line) => {
-              const item = getItem(line.itemId);
+              const item = findItem(menu, line.itemId);
               const key = lineKey(line);
-              const gone = blocked.includes(line.itemId);
-              const options = optionText(line);
+              const name = guest.nameOf(line);
+              const problem = problems.get(key);
+              const price = lineUnitPrice(line, menu);
+              const options =
+                item && optionText(chosenOptions(item, line.choices).map((c) => c.name));
               return (
                 <li
                   key={key}
-                  className={`py-3 ${gone ? "-mx-3 rounded-lg bg-tomato-tint px-3" : ""}`}
+                  className={`py-3 ${problem ? "-mx-3 rounded-lg bg-tomato-tint px-3" : ""}`}
                 >
                   <div className="flex items-baseline gap-1.5">
                     <span
-                      className={`font-menu text-[1.45rem] font-bold leading-tight ${gone ? "line-through" : ""}`}
+                      className={`font-menu text-[1.45rem] font-bold leading-tight ${problem ? "line-through" : ""}`}
                     >
-                      {pick(item.name)}
+                      {name}
                     </span>
                     <span className="leader" />
-                    <span className="tabular text-lg font-bold">
-                      {format.figure(unitPrice(item, line.choices) * line.quantity)}
-                    </span>
+                    {price !== null && (
+                      <span className="tabular text-lg font-bold">
+                        {format.figure(price * line.quantity)}
+                      </span>
+                    )}
                   </div>
                   {options && (
                     <p className="font-menu text-lg leading-tight text-ink-soft">{options}</p>
@@ -78,19 +90,19 @@ export function CartSheet(props: { guest: Guest; onSend: () => void; onClose: ()
                       “{line.note}”
                     </p>
                   )}
-                  {gone && <p className="font-semibold text-tomato">{t.guest.lineSoldOut}</p>}
+                  {problem && <p className="font-semibold text-tomato">{explain[problem]}</p>}
                   <div className="mt-2 flex items-center justify-between">
                     <Stepper
-                      name={pick(item.name)}
+                      name={name}
                       value={line.quantity}
-                      canAdd={!gone && roomFor(cart, line) > 0}
+                      canAdd={!problem && roomFor(cart, line) > 0}
                       canRemove
                       onChange={(by) => guest.updateCart((c) => changeQuantity(c, key, by))}
                     />
                     <button
                       type="button"
                       onClick={() => guest.updateCart((c) => removeLine(c, key))}
-                      aria-label={t.guest.remove(pick(item.name))}
+                      aria-label={t.guest.remove(name)}
                       className="min-h-11 px-2 font-semibold text-tomato underline-offset-4 hover:underline"
                     >
                       {t.remove}

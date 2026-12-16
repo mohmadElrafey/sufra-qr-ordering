@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { useLive } from "@/client/live-context";
 import { DishArt } from "@/components/dishes";
-import { MENU, type Category, type MenuItem } from "@/domain/menu";
+import type { Category, Menu, MenuItem } from "@/domain/menu";
 import { useI18n } from "@/i18n/provider";
 
 const NAV_HEIGHT = 52;
@@ -16,12 +17,13 @@ export function MenuList(props: {
   onChoose: (item: MenuItem) => void;
 }) {
   const { t, pick } = useI18n();
+  const { menu, vatPercent } = useLive().content;
   const scroller = useRef<HTMLDivElement>(null);
   return (
     <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <CategoryNav idPrefix={props.idPrefix} scroller={scroller} />
+      <CategoryNav menu={menu} idPrefix={props.idPrefix} scroller={scroller} />
       <div className="space-y-7 px-4 pb-8 pt-4">
-        {MENU.map((category) => (
+        {menu.map((category) => (
           <section key={category.id} id={sectionId(props.idPrefix, category)}>
             <h3 className="mb-1 font-display text-2xl text-ink">{pick(category.name)}</h3>
             <ul className="divide-y divide-line">
@@ -37,7 +39,7 @@ export function MenuList(props: {
           </section>
         ))}
         <p className="font-menu text-lg leading-snug text-ink-soft">
-          {t.guest.currencyNote} {t.app.invented}
+          {t.guest.currencyNote(vatPercent)} {t.app.invented}
         </p>
       </div>
     </div>
@@ -77,7 +79,7 @@ function MenuRow(props: { item: MenuItem; soldOut: boolean; onChoose: () => void
           </span>
         </span>
         <DishArt
-          itemId={item.id}
+          art={item.art}
           className={`size-[4.75rem] shrink-0 transition-transform duration-300 group-hover:rotate-12 ${soldOut ? "opacity-40 grayscale" : ""}`}
         />
       </button>
@@ -85,10 +87,14 @@ function MenuRow(props: { item: MenuItem; soldOut: boolean; onChoose: () => void
   );
 }
 
-function CategoryNav(props: { idPrefix: string; scroller: RefObject<HTMLDivElement | null> }) {
-  const { idPrefix, scroller } = props;
+function CategoryNav(props: {
+  menu: Menu;
+  idPrefix: string;
+  scroller: RefObject<HTMLDivElement | null>;
+}) {
+  const { menu, idPrefix, scroller } = props;
   const { t, pick } = useI18n();
-  const [active, setActive] = useState(MENU[0]?.id);
+  const [active, setActive] = useState(menu[0]?.id);
 
   useEffect(() => {
     // A section is current while it crosses a thin band below the navigation.
@@ -99,12 +105,12 @@ function CategoryNav(props: { idPrefix: string; scroller: RefObject<HTMLDivEleme
       },
       { root: scroller.current, rootMargin: "-15% 0px -80% 0px" },
     );
-    for (const category of MENU) {
+    for (const category of menu) {
       const section = document.getElementById(sectionId(idPrefix, category));
       if (section) observer.observe(section);
     }
     return () => observer.disconnect();
-  }, [idPrefix, scroller]);
+  }, [menu, idPrefix, scroller]);
 
   // Scrolls the menu only; scrollIntoView would also move the page around the phone.
   const jump = (category: Category) => {
@@ -118,7 +124,7 @@ function CategoryNav(props: { idPrefix: string; scroller: RefObject<HTMLDivEleme
       aria-label={t.guest.categories}
       className="no-scrollbar sticky top-0 z-10 flex overflow-x-auto border-b-2 border-rim bg-enamel px-2"
     >
-      {MENU.map((category) => (
+      {menu.map((category) => (
         <button
           key={category.id}
           type="button"

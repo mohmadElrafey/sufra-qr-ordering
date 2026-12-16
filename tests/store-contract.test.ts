@@ -4,12 +4,14 @@ import { seedRestaurant } from "@/domain/seed";
 import { createDemo, executeCommand } from "@/server/demos";
 import { createMemoryStore } from "@/server/store/memory";
 import { createPostgresStore, type SqlClient } from "@/server/store/postgres";
-import type { DemoStore, StoreLimits } from "@/server/store/types";
-import { MINUTE, move, NOW, place } from "./helpers";
+import type { Restaurant } from "@/domain/restaurant";
+import { DEFAULT_DOCUMENT } from "@/domain/default-content";
+import type { Store, StoreLimits } from "@/server/store/types";
+import { CONTENT, MINUTE, move, NOW, place } from "./helpers";
 
 const DAY = 24 * 60 * MINUTE;
 const limits: StoreLimits = { liveDemos: 3, demoLifetimeMs: DAY };
-const state = seedRestaurant(NOW, "ar");
+const state = seedRestaurant(NOW, "ar", CONTENT);
 
 const database = new PGlite();
 const client: SqlClient = {
@@ -20,19 +22,25 @@ const client: SqlClient = {
 };
 afterAll(() => database.close());
 
-const drivers: [string, () => Promise<DemoStore>][] = [
+const without = (value: object, ...keys: string[]) =>
+  Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
+
+const versionOf = async (store: Store, id: string, now: number) =>
+  (await store.readVersions(id, now))?.demo ?? null;
+
+const drivers: [string, () => Promise<Store>][] = [
   ["memory", async () => createMemoryStore(limits)],
   [
     "postgres",
     async () => {
-      await database.exec("DROP TABLE IF EXISTS sufra_demos, sufra_rate_limits");
+      await database.exec("DROP TABLE IF EXISTS sufra_demos, sufra_rate_limits, sufra_content");
       return createPostgresStore(client, limits);
     },
   ],
 ];
 
 describe.each(drivers)("%s store", (_, open) => {
-  let store: DemoStore;
+  let store: Store;
   beforeEach(async () => {
     store = await open();
   });
@@ -40,12 +48,12 @@ describe.each(drivers)("%s store", (_, open) => {
   it("returns exactly what was saved, starting at version 1", async () => {
     await store.create("a", state, NOW);
     expect(await store.read("a", NOW)).toEqual({ state, version: 1 });
-    expect(await store.readVersion("a", NOW)).toBe(1);
+    expect(await versionOf(store, "a", NOW)).toBe(1);
   });
 
   it("knows nothing about other ids", async () => {
     expect(await store.read("nope", NOW)).toBeNull();
-    expect(await store.readVersion("nope", NOW)).toBeNull();
+    expect(await versionOf(store, "nope", NOW)).toBeNull();
     expect(await store.replace("nope", 1, state)).toBe(false);
   });
 
@@ -66,24 +74,66 @@ describe.each(drivers)("%s store", (_, open) => {
 
   it("stops serving a demo the moment its 24 hours are over", async () => {
     await store.create("a", state, NOW);
-    expect(await store.readVersion("a", NOW + DAY - 1)).toBe(1);
-    expect(await store.readVersion("a", NOW + DAY)).toBeNull();
+    expect(await versionOf(store, "a", NOW + DAY - 1)).toBe(1);
+    expect(await versionOf(store, "a", NOW + DAY)).toBeNull();
     expect(await store.read("a", NOW + DAY)).toBeNull();
   });
 
   it("evicts the demos closest to expiry when over the cap", async () => {
     for (const [i, id] of ["a", "b", "c", "d"].entries()) await store.create(id, state, NOW + i);
-    const left = await Promise.all(
-      ["a", "b", "c", "d"].map((id) => store.readVersion(id, NOW + 4)),
-    );
+    const left = await Promise.all(["a", "b", "c", "d"].map((id) => versionOf(store, id, NOW + 4)));
     expect(left).toEqual([null, 1, 1, 1]);
   });
 
   it("removes expired demos before touching live ones", async () => {
     await store.create("old", state, NOW - DAY);
     for (const id of ["a", "b", "c"]) await store.create(id, state, NOW);
-    expect(await store.readVersion("old", NOW - 1)).toBeNull();
-    expect(await store.readVersion("a", NOW)).toBe(1);
+    expect(await versionOf(store, "old", NOW - 1)).toBeNull();
+    expect(await versionOf(store, "a", NOW)).toBe(1);
+  });
+
+  it("keeps the content as one document with a version that only goes up", async () => {
+    const renamed = { ...DEFAULT_DOCUMENT, name: { en: "New", ar: "جديد" } };
+    expect(await store.readContent()).toBeNull();
+    expect(await store.replaceContent(3, renamed, NOW)).toBe(false);
+    expect(await store.replaceContent(0, renamed, NOW)).toBe(true);
+    expect(await store.readContent()).toEqual({ document: renamed, version: 1, savedAt: NOW });
+    expect(await store.replaceContent(0, DEFAULT_DOCUMENT, NOW)).toBe(false);
+    expect(await store.replaceContent(1, null, NOW + 5)).toBe(true);
+    expect(await store.readContent()).toEqual({ document: null, version: 2, savedAt: NOW + 5 });
+  });
+
+  it("lets only one of several simultaneous saves win", async () => {
+    for (const version of [0, 1]) {
+      const saves = [1, 2, 3].map(() => store.replaceContent(version, DEFAULT_DOCUMENT, NOW));
+      expect((await Promise.all(saves)).filter(Boolean)).toHaveLength(1);
+    }
+  });
+
+  it("answers a poll with both versions and counts the demos that are alive", async () => {
+    await store.create("a", state, NOW);
+    await store.create("b", state, NOW + 10);
+    expect(await store.readVersions("a", NOW)).toEqual({ demo: 1, content: 0 });
+    await store.replaceContent(0, DEFAULT_DOCUMENT, NOW);
+    expect(await store.readVersions("a", NOW)).toEqual({ demo: 1, content: 1 });
+    expect(await store.countDemos(NOW)).toBe(2);
+    expect(await store.countDemos(NOW + DAY)).toBe(1);
+  });
+
+  it("opens a demo that was stored before the menu could be edited", async () => {
+    const orders = state.orders.map((order) => ({
+      ...order,
+      lines: order.lines.map((line) => without(line, "name", "options", "art")),
+    }));
+    const old = {
+      ...without(state, "restocked", "visitorTable"),
+      orders,
+      soldOut: ["rice-pudding", "tea"],
+    } as unknown as Restaurant;
+    await store.create("old", old, NOW);
+    expect((await store.read("old", NOW))?.state).toEqual({ ...state, soldOut: ["tea"] });
+    const sent = await executeCommand(store, "old", place("o1"), NOW);
+    expect(sent.result).toBe("ok");
   });
 
   it("counts hits per key and starts again in the next window", async () => {
@@ -122,7 +172,7 @@ describe.each(drivers)("%s store", (_, open) => {
     await store.create("a", state, NOW);
     await executeCommand(store, "a", place("o1"), NOW);
     await executeCommand(store, "a", place("o1"), NOW);
-    expect(await store.readVersion("a", NOW)).toBe(2);
+    expect(await versionOf(store, "a", NOW)).toBe(2);
     expect(await executeCommand(store, "a", move("o1", "served"), NOW)).toMatchObject({
       result: "rejected",
       error: { code: "already_moved" },
@@ -133,8 +183,8 @@ describe.each(drivers)("%s store", (_, open) => {
 });
 
 it("creates the schema once even when several instances start together", async () => {
-  await database.exec("DROP TABLE IF EXISTS sufra_demos, sufra_rate_limits");
+  await database.exec("DROP TABLE IF EXISTS sufra_demos, sufra_rate_limits, sufra_content");
   const stores = Array.from({ length: 3 }, () => createPostgresStore(client, limits));
   await Promise.all(stores.map((s, i) => s.create(`s${i}`, state, NOW)));
-  expect(await stores[0]?.readVersion("s2", NOW)).toBe(1);
+  expect(await stores[0]?.readVersions("s2", NOW)).toEqual({ demo: 1, content: 0 });
 });

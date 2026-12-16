@@ -1,15 +1,9 @@
+import type { Waits } from "./content";
 import type { Order, Status } from "./orders";
 
 export type Urgency = "fine" | "soon" | "late";
 
 const MINUTE = 60_000;
-
-/** Minutes after which a ticket needs attention. A cooked plate goes cold fastest. */
-const THRESHOLDS: Record<Exclude<Status, "served">, { soon: number; late: number }> = {
-  new: { soon: 3, late: 5 },
-  preparing: { soon: 12, late: 16 },
-  ready: { soon: 2, late: 4 },
-};
 
 /** Until the food is ready the clock shows the guest's whole wait, then how long the plate has stood. */
 export function waitingMs(order: Order, now: number): number {
@@ -17,10 +11,10 @@ export function waitingMs(order: Order, now: number): number {
   return Math.max(0, now - since);
 }
 
-export function urgency(order: Order, now: number): Urgency {
+export function urgency(order: Order, now: number, waits: Waits): Urgency {
   if (order.status === "served") return "fine";
   const minutes = waitingMs(order, now) / MINUTE;
-  const { soon, late } = THRESHOLDS[order.status];
+  const { soon, late } = waits[order.status];
   if (minutes >= late) return "late";
   return minutes >= soon ? "soon" : "fine";
 }

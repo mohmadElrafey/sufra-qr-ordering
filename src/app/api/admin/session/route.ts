@@ -1,0 +1,34 @@
+import { endSession, refuse, startSession } from "@/server/admin";
+import { isSameOrigin, readAdminConfig } from "@/server/admin-session";
+import { readJson, sendJson, visitorKey } from "@/server/http";
+import { trySignIn } from "@/server/sign-in";
+import { getStore } from "@/server/store";
+import { signInSchema } from "@/shared/admin-protocol";
+
+/** Signs in. */
+export async function POST(request: Request) {
+  if (!isSameOrigin(request.headers)) return refuse("foreign_origin");
+  const config = readAdminConfig();
+  if (!config) return refuse("not_configured");
+  const body = signInSchema.safeParse(await readJson(request));
+  if (!body.success) return refuse("invalid");
+
+  try {
+    const visitor = visitorKey("sign-in", request.headers);
+    const { password } = body.data;
+    const result = await trySignIn(getStore(), config, visitor, password, Date.now());
+    if (result !== "ok") return refuse(result);
+  } catch (error) {
+    console.error(error);
+    return refuse("storage_unavailable");
+  }
+  await startSession(config);
+  return sendJson({ ok: true });
+}
+
+/** Signs out. */
+export async function DELETE(request: Request) {
+  if (!isSameOrigin(request.headers)) return refuse("foreign_origin");
+  await endSession();
+  return sendJson({ ok: true });
+}

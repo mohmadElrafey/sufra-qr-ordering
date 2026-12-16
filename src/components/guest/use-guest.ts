@@ -3,8 +3,17 @@
 import { useRef, useState } from "react";
 import { newId } from "@/client/ids";
 import { useLive, useLiveStore } from "@/client/live-context";
-import { cartTotals, soldOutInCart, type Cart } from "@/domain/cart";
+import {
+  cartTotals,
+  lineKey,
+  lineProblem,
+  lineUnitPrice,
+  type Cart,
+  type CartLine,
+} from "@/domain/cart";
+import { findItem } from "@/domain/menu";
 import { openOrders, type CallKind } from "@/domain/restaurant";
+import { useI18n } from "@/i18n/provider";
 import type { ApiError } from "@/shared/protocol";
 import { useCart } from "./use-cart";
 
@@ -13,11 +22,32 @@ export type Guest = ReturnType<typeof useGuest>;
 /** Everything a guest at one table can see and do. */
 export function useGuest(table: number, initialCart: Cart) {
   const store = useLiveStore();
-  const { id, restaurant, sending } = useLive();
+  const { t, pick } = useI18n();
+  const { id, restaurant, content, soldOut, sending } = useLive();
+  const { menu } = content;
   const { cart, update } = useCart(id, table, initialCart);
   const [error, setError] = useState<ApiError | null>(null);
   // Kept until the order is accepted, so pressing send again after a failure repeats the same order.
   const attempt = useRef<{ cart: Cart; orderId: string } | null>(null);
+
+  // The owner can change the menu while something is in the cart. Its new prices need a word.
+  const [pricedBy, setPricedBy] = useState(menu);
+  if (pricedBy !== menu) {
+    setPricedBy(menu);
+    const changed = cart.some((line) => {
+      const [before, now] = [lineUnitPrice(line, pricedBy), lineUnitPrice(line, menu)];
+      return before !== null && now !== null && before !== now;
+    });
+    if (changed) setError({ code: "prices_changed" });
+  }
+
+  const totals = cartTotals(cart, content);
+  const problems = new Map(
+    cart.flatMap((line) => {
+      const problem = lineProblem(line, menu, soldOut);
+      return problem ? [[lineKey(line), problem] as const] : [];
+    }),
+  );
 
   const orders = openOrders(restaurant, table);
   const callOf = (kind: CallKind) =>
@@ -31,7 +61,13 @@ export function useGuest(table: number, initialCart: Cart) {
     const { orderId } = attempt.current;
     setError(null);
 
-    const result = store.dispatch({ type: "placeOrder", orderId, table, lines: submitted });
+    const result = store.dispatch({
+      type: "placeOrder",
+      orderId,
+      table,
+      lines: submitted,
+      expected: totals.subtotal,
+    });
     const accepted = store.getView().restaurant.orders.some((o) => o.id === orderId);
     if (accepted) update(() => []);
 
@@ -56,9 +92,14 @@ export function useGuest(table: number, initialCart: Cart) {
   return {
     table,
     cart,
-    totals: cartTotals(cart),
-    soldOut: restaurant.soldOut,
-    blocked: soldOutInCart(cart, restaurant.soldOut),
+    totals,
+    soldOut,
+    /** The lines that keep the order from being sent, by line key. */
+    problems,
+    nameOf(line: CartLine): string {
+      const name = findItem(menu, line.itemId)?.name ?? line.name;
+      return name ? pick(name) : t.guest.formerDish;
+    },
     orders,
     sending,
     waiterCall: callOf("waiter"),

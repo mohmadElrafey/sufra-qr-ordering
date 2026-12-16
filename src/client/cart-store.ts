@@ -1,12 +1,13 @@
-import { keepOrderable, type Cart } from "@/domain/cart";
+import { addLine, type Cart } from "@/domain/cart";
 import * as z from "zod/mini";
 
 const savedCart = z.array(
   z.object({
     itemId: z.string(),
-    quantity: z.number(),
+    quantity: z.int().check(z.positive()),
     choices: z.array(z.string()),
     note: z.string(),
+    name: z.optional(z.object({ en: z.string(), ar: z.string() })),
   }),
 );
 
@@ -27,10 +28,11 @@ export function createCartStore(initial: Cart) {
     } catch {}
   };
 
+  // Dishes that left the menu stay in the cart, where the guest is told about them.
   const load = (from: string): Cart | null => {
     try {
       const parsed = savedCart.safeParse(JSON.parse(localStorage.getItem(from) ?? "null"));
-      return parsed.success ? keepOrderable(parsed.data) : null;
+      return parsed.success ? parsed.data.reduce<Cart>(addLine, []) : null;
     } catch {
       return null;
     }

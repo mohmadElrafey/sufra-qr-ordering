@@ -1,5 +1,5 @@
-import type { Order } from "./orders";
-import { totalsFor } from "./pricing";
+import type { Order, OrderLine } from "./orders";
+import { subtotalOf } from "./pricing";
 
 export type DayNumbers = {
   orders: number;
@@ -7,23 +7,25 @@ export type DayNumbers = {
   revenue: number;
   /** From the guest pressing send until the food is ready. */
   averagePrepMs: number | null;
-  bestSellers: { itemId: string; quantity: number }[];
+  /** Named as on the latest order, because the dish may have left the menu since. */
+  bestSellers: (Pick<OrderLine, "itemId" | "name" | "art"> & { quantity: number })[];
 };
 
 export function dayNumbers(orders: readonly Order[], top = 5): DayNumbers {
   const prepTimes = orders.flatMap((o) => (o.times.ready ? [o.times.ready - o.times.new] : []));
-  const sold = new Map<string, number>();
-  for (const line of orders.flatMap((o) => o.lines)) {
-    sold.set(line.itemId, (sold.get(line.itemId) ?? 0) + line.quantity);
+  const lines = orders.flatMap((o) => o.lines);
+  const sold = new Map<string, DayNumbers["bestSellers"][number]>();
+  for (const { itemId, name, art, quantity } of lines) {
+    const before = sold.get(itemId)?.quantity ?? 0;
+    sold.set(itemId, { itemId, name, art, quantity: before + quantity });
   }
   return {
     orders: orders.length,
-    revenue: totalsFor(orders.flatMap((o) => o.lines)).subtotal,
+    revenue: subtotalOf(lines),
     averagePrepMs: prepTimes.length
       ? prepTimes.reduce((sum, t) => sum + t, 0) / prepTimes.length
       : null,
-    bestSellers: [...sold]
-      .map(([itemId, quantity]) => ({ itemId, quantity }))
+    bestSellers: [...sold.values()]
       .sort((a, b) => b.quantity - a.quantity || a.itemId.localeCompare(b.itemId))
       .slice(0, top),
   };

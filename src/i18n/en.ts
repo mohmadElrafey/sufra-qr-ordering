@@ -14,6 +14,7 @@ const errors: Record<Exclude<ApiError["code"], "sold_out">, string> = {
   empty_order: "Add something to the order first.",
   order_too_big: "That is too much for one order. Send it in two rounds.",
   invalid_line: "Something in the order is no longer on the menu. Remove it and try again.",
+  prices_changed: "Prices on the menu just changed. Check the new total, then send.",
   unknown_table: "This table does not exist.",
   too_many_orders: "This demo has reached its order limit. Start over to keep going.",
   order_id_taken: "The order could not be sent. Please try again.",
@@ -74,7 +75,7 @@ export const en = {
     ticketLanded: (n: number) => `Ticket ${n} is on the kitchen rail`,
     seeGuest: "See the phone",
     guestSees: (text: string) => `The guest now sees: ${text}`,
-    phoneRegion: "Guest's phone, table 7",
+    phoneRegion: (table: number) => `Guest's phone, table ${table}`,
     kitchenRegion: "Kitchen screen",
   },
   invite: {
@@ -92,12 +93,15 @@ export const en = {
     preparing: "Preparing the code",
   },
   guest: {
-    title: (n: number) => `Table ${n} · Matbakh Safiya`,
+    title: (n: number, restaurant: string) => `Table ${n} · ${restaurant}`,
     callWaiter: "Call waiter",
     waiterCalled: "Waiter called",
     cancelCall: "Cancel the call",
     categories: "Menu sections",
-    currencyNote: "Prices in Egyptian pounds. 14% VAT is added on the bill.",
+    currencyNote: (vat: number) =>
+      vat > 0
+        ? `Prices in Egyptian pounds. ${vat}% VAT is added on the bill.`
+        : "Prices in Egyptian pounds.",
     soldOut: "Sold out",
     required: "Choose one",
     optional: "If you like",
@@ -114,10 +118,18 @@ export const en = {
     emptyCart: "Tap a dish to start your order.",
     send: "Send to kitchen",
     subtotal: "Subtotal",
-    vat: "VAT 14%",
+    vat: (percent: number) => `VAT ${percent}%`,
     total: "Total",
     lineSoldOut: "Just sold out. Remove it to send the rest.",
-    removeSoldOut: "Remove sold-out items",
+    lineOffMenu: "No longer on the menu. Remove it to send the rest.",
+    lineChanged: "This dish changed. Remove it and choose it again.",
+    removeBlocked: "Remove what is not available",
+    offMenu: "This dish has just left the menu.",
+    offMenuError: (names: string) => `No longer on the menu: ${names}. Remove it to send the rest.`,
+    changedError: (names: string) =>
+      `The menu changed for: ${names}. Remove it and choose it again.`,
+    /** Stands in for a name that is no longer known. */
+    formerDish: "A former dish",
     status: {
       new: "The kitchen has your order",
       preparing: "Being prepared",
@@ -135,7 +147,7 @@ export const en = {
   },
   kitchen: {
     title: "Kitchen",
-    pageTitle: "Kitchen · Matbakh Safiya",
+    pageTitle: (restaurant: string) => `Kitchen · ${restaurant}`,
     advance: {
       new: "Start cooking",
       preparing: "Food is ready",
@@ -174,7 +186,7 @@ export const en = {
   },
   owner: {
     title: "Owner's view",
-    pageTitle: "Owner's view · Matbakh Safiya",
+    pageTitle: (restaurant: string) => `Owner's view · ${restaurant}`,
     today: "Today",
     since: (time: string) => `Since opening at ${time}`,
     orders: "Orders",

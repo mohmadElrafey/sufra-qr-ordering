@@ -1,17 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DemoApi } from "@/client/api";
+import type { DemoApi, Known } from "@/client/api";
 import { createLiveStore, POLL_MS } from "@/client/live-store";
+import type { Content } from "@/domain/content";
 import { applyCommand, type Command, type Restaurant } from "@/domain/restaurant";
-import type { Snapshot } from "@/shared/protocol";
-import { emptyRestaurant, move, NOW, place } from "./helpers";
+import type { FullSnapshot } from "@/shared/protocol";
+import { CONTENT, emptyRestaurant, line, move, NOW, place } from "./helpers";
 
 /** A server in miniature: real rules, plus switches for the network. */
 function fakeServer(initial: Restaurant = emptyRestaurant()) {
   let state = initial;
   let version = 1;
+  let published = { version: 0, content: CONTENT };
   const received: Command[] = [];
   const network = { down: false, dropAnswers: 0, gone: false };
-  const snapshot = (): Snapshot => ({ version, now: Date.now(), state });
+  const snapshot = (): FullSnapshot => ({ version, now: Date.now(), state, published });
+  const isCurrent = (known: Known) => known.demo === version && known.content === published.version;
   const offline = { ok: false, error: { code: "offline" } } as const;
 
   const api: DemoApi = {
@@ -23,12 +26,12 @@ function fakeServer(initial: Restaurant = emptyRestaurant()) {
     poll: async (_, known) => {
       if (network.down) return offline;
       if (network.gone) return { ok: false, error: { code: "demo_not_found" } };
-      return { ok: true, value: known === version ? null : snapshot() };
+      return { ok: true, value: isCurrent(known) ? null : snapshot() };
     },
     send: async (_, command) => {
       if (network.down) return offline;
       received.push(command);
-      const outcome = applyCommand(state, command, Date.now());
+      const outcome = applyCommand(state, command, Date.now(), published.content);
       if (!outcome.ok) return { ok: false, error: outcome.error, snapshot: snapshot() };
       if (outcome.state !== state) [state, version] = [outcome.state, version + 1];
       if (network.dropAnswers > 0) {
@@ -39,17 +42,25 @@ function fakeServer(initial: Restaurant = emptyRestaurant()) {
     },
   };
   const elsewhere = (command: Command) => {
-    const outcome = applyCommand(state, command, Date.now());
+    const outcome = applyCommand(state, command, Date.now(), published.content);
     if (outcome.ok) [state, version] = [outcome.state, version + 1];
   };
-  return { api, received, network, elsewhere, orders: () => state.orders };
+  const publish = (content: Content) => {
+    published = { version: published.version + 1, content };
+  };
+  return { api, received, network, elsewhere, publish, orders: () => state.orders };
 }
 
 const open = (server: ReturnType<typeof fakeServer>, id: string | null = null) =>
   createLiveStore({
     id,
     api: server.api,
-    snapshot: { version: 0, now: NOW, state: emptyRestaurant() },
+    snapshot: {
+      version: 0,
+      now: NOW,
+      state: emptyRestaurant(),
+      published: { version: 0, content: CONTENT },
+    },
   });
 
 beforeEach(() => {
@@ -154,6 +165,32 @@ describe("live store", () => {
     await vi.advanceTimersByTimeAsync(POLL_MS + 10);
     expect(store.getView().connection).toBe("gone");
     stop();
+  });
+
+  it("picks up content the owner saved, also when the restaurant itself did not change", async () => {
+    const server = fakeServer();
+    const store = open(server);
+    const stop = store.start();
+    await vi.advanceTimersByTimeAsync(10);
+    const listener = vi.fn();
+    store.subscribe(listener);
+    server.publish({ ...CONTENT, name: { en: "New name", ar: "اسم جديد" } });
+    await vi.advanceTimersByTimeAsync(POLL_MS + 10);
+    expect(store.getView().content.name.en).toBe("New name");
+    expect(listener).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(POLL_MS + 10);
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("learns about a dish that just left the menu from the refused order", async () => {
+    const server = fakeServer();
+    const store = open(server);
+    await store.dispatch(place("a", 7, [line("tea")]));
+    server.publish({ ...CONTENT, menu: CONTENT.menu.filter((c) => c.id !== "drinks") });
+    expect(await store.dispatch(place("b", 7, [line("tea")]))).toEqual({ code: "invalid_line" });
+    expect(store.getView().content.menu.some((c) => c.id === "drinks")).toBe(false);
+    expect(store.getView().restaurant.orders.map((o) => o.lines[0]?.name.en)).toEqual(["Mint tea"]);
   });
 
   it("starts over with a new demo and forgets the old one", async () => {

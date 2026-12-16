@@ -1,19 +1,19 @@
 "use client";
 
+import { useLive } from "@/client/live-context";
 import { DishArt } from "@/components/dishes";
 import { Dialog } from "@/components/ui/dialog";
-import { MENU } from "@/domain/menu";
 import { useI18n } from "@/i18n/provider";
 import type { Kitchen } from "./use-kitchen";
 
 export function SoldOutDialog({ kitchen, onClose }: { kitchen: Kitchen; onClose: () => void }) {
   const { t, pick } = useI18n();
-  const { soldOut } = kitchen.restaurant;
+  const { soldOut, content } = useLive();
   return (
     <Dialog title={t.kitchen.soldOutTitle} onClose={onClose} className="max-w-4xl">
       <div className="px-5 pb-5 pt-3">
         <p className="text-ink-soft">{t.kitchen.soldOutBody}</p>
-        {MENU.map((category) => (
+        {content.menu.map((category) => (
           <fieldset key={category.id} className="mt-4">
             <legend className="font-bold">{pick(category.name)}</legend>
             <div className="mt-1 grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -25,7 +25,7 @@ export function SoldOutDialog({ kitchen, onClose }: { kitchen: Kitchen; onClose:
                     className="flex min-h-12 items-center gap-3 border-b border-line has-focus-visible:outline-2 has-focus-visible:outline-rim"
                   >
                     <DishArt
-                      itemId={item.id}
+                      art={item.art}
                       className={`size-9 ${out ? "opacity-40 grayscale" : ""}`}
                     />
                     <span className={`flex-1 text-lg font-semibold ${out ? "line-through" : ""}`}>

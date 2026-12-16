@@ -4,9 +4,8 @@ import { useLive } from "@/client/live-context";
 import { GuestApp } from "@/components/guest/guest-app";
 import { KitchenBoard } from "@/components/kitchen/kitchen-board";
 import { ForwardIcon } from "@/components/ui/icons";
-import { DEMO_TABLE } from "@/domain/limits";
 import { openOrders } from "@/domain/restaurant";
-import { SAMPLE_CART } from "@/domain/seed";
+import { sampleCart } from "@/domain/seed";
 import { useI18n } from "@/i18n/provider";
 import { ConnectionBanner } from "./connection-banner";
 import { DemoHeader } from "./demo-header";
@@ -17,9 +16,11 @@ import { useSideSignals, type Notice, type Side } from "./use-side-signals";
 /** The home page: one restaurant seen from both sides of the pass. */
 export function DemoStage() {
   const { t } = useI18n();
-  const { generation, restaurant } = useLive();
+  const { generation, restaurant, content } = useLive();
+  const table = restaurant.visitorTable;
   const { side, unseen, notice, show } = useSideSignals();
-  const firstCart = openOrders(restaurant, DEMO_TABLE).length === 0 ? SAMPLE_CART : undefined;
+  const firstCart =
+    openOrders(restaurant, table).length === 0 ? sampleCart(restaurant, content.menu) : undefined;
 
   return (
     <div className="flex h-dvh min-h-[34rem] flex-col">
@@ -28,21 +29,21 @@ export function DemoStage() {
       <SideTabs side={side} unseen={unseen} onShow={show} />
       <main key={generation} className="relative flex min-h-0 flex-1 border-t-2 border-ink">
         <section
-          aria-label={t.stage.phoneRegion}
+          aria-label={t.stage.phoneRegion(table)}
           className={`oilcloth min-h-0 w-full items-center justify-center gap-5 sm:p-5 min-[75rem]:flex min-[75rem]:w-auto min-[85rem]:gap-7 min-[85rem]:px-7 ${side === "guest" ? "flex" : "hidden"}`}
         >
           <div className="hidden md:block max-[75rem]:[@media(max-height:40rem)]:hidden">
             <TentCard />
           </div>
           <Phone>
-            <GuestApp table={DEMO_TABLE} initialCart={firstCart} />
+            <GuestApp table={table} initialCart={firstCart} />
           </Phone>
         </section>
         <section
           aria-label={t.stage.kitchenRegion}
           className={`min-w-0 flex-1 border-ink min-[75rem]:block min-[75rem]:border-s-4 ${side === "kitchen" ? "block" : "hidden"}`}
         >
-          <KitchenBoard ownTable={DEMO_TABLE} />
+          <KitchenBoard ownTable={table} />
         </section>
         {notice && <SideNotice notice={notice} onShow={show} />}
       </main>

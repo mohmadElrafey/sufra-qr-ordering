@@ -2,10 +2,9 @@
 
 import { useState } from "react";
 import { OrderNumber } from "@/components/ui/order-number";
-import { useNow } from "@/client/live-context";
+import { useLive, useNow } from "@/client/live-context";
 import { useOptionText } from "@/components/order-line-text";
 import { CheckIcon } from "@/components/ui/icons";
-import { getItem } from "@/domain/menu";
 import type { Order, OrderLine } from "@/domain/orders";
 import { formatElapsed, urgency, waitingMs, type Urgency } from "@/domain/tickets";
 import { useI18n } from "@/i18n/provider";
@@ -96,7 +95,7 @@ export function Ticket(props: { order: Order; arrival: Arrival; mine: boolean; k
 function TicketHead({ order }: { order: Order }) {
   const { t } = useI18n();
   const now = useNow();
-  const level = urgency(order, now);
+  const level = urgency(order, now, useLive().content.waits);
   return (
     <header
       className={`flex items-end justify-between gap-2 border-b-2 border-dashed border-ink/60 px-2.5 pb-1 pt-1.5 ${HEAD[level]}`}
@@ -128,8 +127,8 @@ function TicketHead({ order }: { order: Order }) {
 function TicketLine({ line, onTick }: { line: OrderLine; onTick?: (done: boolean) => void }) {
   const { t, pick } = useI18n();
   const optionText = useOptionText();
-  const name = pick(getItem(line.itemId).name);
-  const options = optionText(line);
+  const name = pick(line.name);
+  const options = optionText(line.options);
 
   const body = (
     <span className={`min-w-0 flex-1 ${line.done && onTick ? "opacity-50" : ""}`}>

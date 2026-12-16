@@ -1,10 +1,10 @@
 "use client";
 
+import { useLive } from "@/client/live-context";
 import { OrderNumber } from "@/components/ui/order-number";
 import { useOptionText } from "@/components/order-line-text";
 import { CheckIcon } from "@/components/ui/icons";
-import { errorText } from "@/components/ui/error-text";
-import { getItem } from "@/domain/menu";
+import { useErrorText } from "@/components/ui/error-text";
 import { totalsFor } from "@/domain/pricing";
 import { useI18n } from "@/i18n/provider";
 import { Sheet } from "./sheet";
@@ -12,7 +12,9 @@ import { TotalsTable } from "./totals";
 import type { Guest } from "./use-guest";
 
 export function BillSheet({ guest, onClose }: { guest: Guest; onClose: () => void }) {
-  const { t, pick, format, locale } = useI18n();
+  const { t, pick, format } = useI18n();
+  const { vatPercent } = useLive().content;
+  const errorText = useErrorText();
   const optionText = useOptionText();
   const { orders, billCall, sending, error } = guest;
 
@@ -25,7 +27,7 @@ export function BillSheet({ guest, onClose }: { guest: Guest; onClose: () => voi
           <div className="space-y-2">
             {error && (
               <p role="alert" className="text-sm font-semibold text-tomato">
-                {errorText(error, t, locale)}
+                {errorText(error)}
               </p>
             )}
             {billCall ? (
@@ -65,8 +67,7 @@ export function BillSheet({ guest, onClose }: { guest: Guest; onClose: () => voi
               <li key={i} className="border-b border-line py-1.5 font-menu text-xl leading-tight">
                 <span className="flex items-baseline gap-1.5">
                   <span>
-                    <span className="tabular">{line.quantity}</span>{" "}
-                    {pick(getItem(line.itemId).name)}
+                    <span className="tabular">{line.quantity}</span> {pick(line.name)}
                   </span>
                   <span className="leader" />
                   <span className="tabular font-ui text-base font-semibold">
@@ -74,7 +75,7 @@ export function BillSheet({ guest, onClose }: { guest: Guest; onClose: () => voi
                   </span>
                 </span>
                 <span className="block text-lg leading-tight text-ink-soft">
-                  {optionText(line)}
+                  {optionText(line.options)}
                 </span>
               </li>
             ))}
@@ -83,7 +84,12 @@ export function BillSheet({ guest, onClose }: { guest: Guest; onClose: () => voi
       ))}
       {orders.length > 0 && (
         <div className="mt-5">
-          <TotalsTable totals={totalsFor(orders.flatMap((o) => o.lines))} />
+          <TotalsTable
+            totals={totalsFor(
+              orders.flatMap((o) => o.lines),
+              vatPercent,
+            )}
+          />
         </div>
       )}
     </Sheet>

@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { DishArt } from "@/components/dishes";
 import { addLine, roomFor, type Cart } from "@/domain/cart";
 import { LIMITS } from "@/domain/limits";
-import { defaultChoices, type Choice, type MenuItem, type OptionGroup } from "@/domain/menu";
+import { fitChoices, type Choice, type MenuItem, type OptionGroup } from "@/domain/menu";
 import { unitPrice } from "@/domain/pricing";
 import { useI18n } from "@/i18n/provider";
 import { Sheet } from "./sheet";
@@ -12,30 +12,42 @@ import { Stepper } from "./stepper";
 
 export function ItemSheet(props: {
   item: MenuItem;
+  /** The owner took it off the menu while this sheet was open. */
+  offMenu: boolean;
   cart: Cart;
   soldOut: boolean;
   onAdd: (change: (cart: Cart) => Cart) => void;
   onClose: () => void;
 }) {
-  const { item, cart, soldOut } = props;
+  const { item, cart, soldOut, offMenu } = props;
   const { t, pick, format } = useI18n();
-  const [choices, setChoices] = useState(() => defaultChoices(item));
+  const [chosen, setChosen] = useState<readonly string[]>([]);
+  // Always valid for the dish as it is now, starting with the default of every required choice.
+  const choices = fitChoices(item, chosen);
   const [note, setNote] = useState("");
   const [quantity, setQuantity] = useState(1);
   const noteId = useId();
 
-  const line = { itemId: item.id, quantity, choices, note: note.trim() };
+  const line = { itemId: item.id, name: item.name, quantity, choices, note: note.trim() };
   const room = roomFor(cart, line);
   const fits = quantity <= room;
+  const refusal = offMenu
+    ? t.guest.offMenu
+    : soldOut
+      ? t.guest.soldOut
+      : fits
+        ? null
+        : t.guest.cartFull;
 
   const toggle = (group: OptionGroup, choice: Choice) => {
     const others = group.choices.map((c) => c.id);
-    setChoices((current) => {
-      if (group.kind === "one") return [...current.filter((id) => !others.includes(id)), choice.id];
-      return current.includes(choice.id)
-        ? current.filter((id) => id !== choice.id)
-        : [...current, choice.id];
-    });
+    if (group.kind === "one") {
+      setChosen([...choices.filter((id) => !others.includes(id)), choice.id]);
+    } else if (choices.includes(choice.id)) {
+      setChosen(choices.filter((id) => id !== choice.id));
+    } else {
+      setChosen([...choices, choice.id]);
+    }
   };
 
   return (
@@ -44,9 +56,9 @@ export function ItemSheet(props: {
       onClose={props.onClose}
       footer={
         <div>
-          {(soldOut || !fits) && (
+          {refusal && (
             <p role="alert" className="pb-2 text-sm font-semibold text-tomato">
-              {soldOut ? t.guest.soldOut : t.guest.cartFull}
+              {refusal}
             </p>
           )}
           <div className="flex gap-3">
@@ -59,7 +71,7 @@ export function ItemSheet(props: {
             />
             <button
               type="button"
-              disabled={soldOut || !fits}
+              disabled={refusal !== null}
               onClick={() => {
                 props.onAdd((current) => addLine(current, line));
                 props.onClose();
@@ -73,9 +85,11 @@ export function ItemSheet(props: {
         </div>
       }
     >
-      <DishArt itemId={item.id} className="mx-auto size-44" />
+      <DishArt art={item.art} className="mx-auto size-44" />
       <h3 className="mt-3 font-display text-3xl text-tomato">{pick(item.name)}</h3>
-      <p className="font-menu text-xl leading-snug text-ink-soft">{pick(item.description)}</p>
+      {pick(item.description) && (
+        <p className="font-menu text-xl leading-snug text-ink-soft">{pick(item.description)}</p>
+      )}
 
       {item.options.map((group) => (
         <fieldset key={group.id} className="mt-5">

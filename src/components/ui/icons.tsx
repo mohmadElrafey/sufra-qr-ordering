@@ -91,6 +91,33 @@ export const PanIcon = (p: IconProps) => (
     <path d="M3 10h13v3a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5v-3ZM16 11h5M7 6.500c0-1.500 1.500-1.500 1.500-3M11.500 6.500c0-1.500 1.500-1.500 1.500-3" />
   </Icon>
 );
+export const UpIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m6 14 6-6 6 6" />
+  </Icon>
+);
+export const DownIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m6 10 6 6 6-6" />
+  </Icon>
+);
+export const EditIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 20l1-4.5L16 4.5 19.5 8 8.5 19 4 20ZM13.5 7l3.5 3.5" />
+  </Icon>
+);
+export const TrashIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10.5 11v5M13.5 11v5" />
+  </Icon>
+);
+export const EyeIcon = ({ open, ...p }: IconProps & { open: boolean }) => (
+  <Icon {...p}>
+    <path d="M2.5 12C5 7.5 8.3 5.5 12 5.5s7 2 9.5 6.5c-2.5 4.5-5.8 6.5-9.5 6.5S5 16.5 2.5 12Z" />
+    <circle cx="12" cy="12" r="2.5" />
+    {!open && <path d="M4 20 20 4" />}
+  </Icon>
+);
 export const MoreIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3.5" />

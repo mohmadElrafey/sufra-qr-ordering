@@ -1,6 +1,4 @@
-export const TABLES = Array.from({ length: 12 }, (_, i) => i + 1);
-
-/** The table the visitor sits at on the home page. */
+/** Where the visitor sits on the home page, if the restaurant has that many tables. */
 export const DEMO_TABLE = 7;
 
 export const LIMITS = {
@@ -8,6 +6,7 @@ export const LIMITS = {
   linesPerOrder: 15,
   quantityPerLine: 10,
   itemsPerOrder: 30,
+  choicesPerItem: 12,
   noteLength: 120,
   undoDepth: 10,
   liveDemos: 400,
@@ -15,7 +14,3 @@ export const LIMITS = {
   creationsPerWindow: 20,
   creationWindowMs: 10 * 60 * 1000,
 } as const;
-
-export function isTable(value: number): boolean {
-  return TABLES.includes(value);
-}

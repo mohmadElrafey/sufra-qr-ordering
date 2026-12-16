@@ -1,9 +1,9 @@
 "use client";
 
 import { ForwardIcon } from "@/components/ui/icons";
-import { errorText } from "@/components/ui/error-text";
-import { countItems } from "@/domain/cart";
-import { getItem } from "@/domain/menu";
+import { useErrorText } from "@/components/ui/error-text";
+import { useLive } from "@/client/live-context";
+import { countItems, lineKey, type LineProblem } from "@/domain/cart";
 import { totalsFor } from "@/domain/pricing";
 import { useI18n } from "@/i18n/provider";
 import type { Guest } from "./use-guest";
@@ -22,6 +22,23 @@ export function SendButton(props: { onClick: () => void; disabled?: boolean; cla
   );
 }
 
+/** Names every dish that keeps the order from being sent, with the reason. */
+function useProblemText({ cart, problems, nameOf }: Guest): string {
+  const { t, locale } = useI18n();
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  const say: Record<LineProblem, (names: string) => string> = {
+    sold_out: t.soldOutError,
+    off_menu: t.guest.offMenuError,
+    changed: t.guest.changedError,
+  };
+  return (Object.keys(say) as LineProblem[])
+    .flatMap((problem) => {
+      const lines = cart.filter((line) => problems.get(lineKey(line)) === problem);
+      return lines.length > 0 ? [say[problem](list.format(new Set(lines.map(nameOf))))] : [];
+    })
+    .join(" ");
+}
+
 /** Always at the bottom of the screen: what is about to be sent, or else what has been ordered so far. */
 export function CartBar(props: {
   guest: Guest;
@@ -29,15 +46,18 @@ export function CartBar(props: {
   onOpenCart: () => void;
   onOpenBill: () => void;
 }) {
-  const { t, pick, format, locale } = useI18n();
-  const { cart, totals, blocked, orders, error } = props.guest;
-  const names = cart.map((l) => `${l.quantity} ${pick(getItem(l.itemId).name)}`);
+  const { t, pick, format } = useI18n();
+  const { vatPercent } = useLive().content;
+  const errorText = useErrorText();
+  const problemText = useProblemText(props.guest);
+  const { cart, totals, orders, error, nameOf } = props.guest;
+  const names = cart.map((l) => `${l.quantity} ${nameOf(l)}`);
 
   return (
     <div className="border-t-2 border-ink bg-white">
-      {blocked.length > 0 ? (
+      {problemText ? (
         <p role="alert" className="bg-tomato-tint px-4 py-2 text-sm font-semibold text-tomato-deep">
-          {errorText({ code: "sold_out", itemIds: blocked }, t, locale)}
+          {problemText}
         </p>
       ) : (
         error && (
@@ -45,7 +65,7 @@ export function CartBar(props: {
             role="alert"
             className="bg-tomato-tint px-4 py-2 text-sm font-semibold text-tomato-deep"
           >
-            {errorText(error, t, locale)}
+            {errorText(error)}
           </p>
         )
       )}
@@ -66,7 +86,7 @@ export function CartBar(props: {
               {names.join(pick({ en: ", ", ar: "، " }))}
             </span>
           </button>
-          {blocked.length > 0 ? (
+          {problemText ? (
             <button
               type="button"
               onClick={props.onOpenCart}
@@ -89,7 +109,12 @@ export function CartBar(props: {
             <span className="block text-sm text-ink-soft">{t.guest.rounds(orders.length)}</span>
           </span>
           <span className="tabular text-lg font-bold">
-            {format.amount(totalsFor(orders.flatMap((o) => o.lines)).total)}
+            {format.amount(
+              totalsFor(
+                orders.flatMap((o) => o.lines),
+                vatPercent,
+              ).total,
+            )}
           </span>
           <ForwardIcon />
         </button>

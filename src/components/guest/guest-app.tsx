@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRestaurantEvents } from "@/client/live-context";
+import { useLive, useRestaurantEvents } from "@/client/live-context";
 import type { Cart } from "@/domain/cart";
-import type { MenuItem } from "@/domain/menu";
+import { findItem, type MenuItem } from "@/domain/menu";
 import { useI18n } from "@/i18n/provider";
 import { BillSheet } from "./bill-sheet";
 import { CartBar } from "./cart-bar";
@@ -23,8 +23,10 @@ export function GuestApp(props: { table: number; initialCart?: Cart; standalone?
   const { table, initialCart = EMPTY, standalone = false } = props;
   const { t } = useI18n();
   const guest = useGuest(table, initialCart);
+  const { menu } = useLive().content;
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
   const [paid, setPaid] = useState(false);
+  const openItem = sheet?.kind === "item" ? findItem(menu, sheet.item.id) : undefined;
   const strip = useRef<HTMLButtonElement>(null);
   const close = () => setSheet(null);
   const send = () => {
@@ -72,7 +74,8 @@ export function GuestApp(props: { table: number; initialCart?: Cart; standalone?
       </div>
       {sheet?.kind === "item" && (
         <ItemSheet
-          item={sheet.item}
+          item={openItem ?? sheet.item}
+          offMenu={!openItem}
           cart={guest.cart}
           soldOut={guest.soldOut.includes(sheet.item.id)}
           onAdd={guest.updateCart}

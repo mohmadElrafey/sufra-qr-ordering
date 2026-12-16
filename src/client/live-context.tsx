@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { eventsBetween, type RestaurantEvent } from "@/domain/events";
-import type { Snapshot } from "@/shared/protocol";
+import type { FullSnapshot } from "@/shared/protocol";
 import { createDemoApi } from "./api";
 import { createLiveStore, type LiveStore } from "./live-store";
 
@@ -18,7 +18,7 @@ const LiveContext = createContext<LiveStore | null>(null);
 
 export function LiveProvider(props: {
   id: string | null;
-  snapshot: Snapshot;
+  snapshot: FullSnapshot;
   /** Set on a guest's own device, which only receives its table. */
   table?: number;
   children: ReactNode;

@@ -1,7 +1,7 @@
 import type { Dictionary } from "./en";
 
 /** Arabic counts differently for one, two, 3 to 10, and 11 or more. */
-function count(n: number, one: string, two: string, few: string, many: string): string {
+export function count(n: number, one: string, two: string, few: string, many: string): string {
   if (n === 1) return one;
   if (n === 2) return two;
   const rest = n % 100;
@@ -43,6 +43,7 @@ export const ar: Dictionary = {
     empty_order: "أضف صنفًا إلى الطلب أولًا.",
     order_too_big: "الطلب كبير على مرة واحدة. أرسله على مرتين.",
     invalid_line: "صنف في الطلب لم يعد موجودًا في القائمة. احذفه وحاول مرة أخرى.",
+    prices_changed: "تغيّرت الأسعار في القائمة للتو. راجع الإجمالي الجديد ثم أرسل.",
     unknown_table: "لا توجد طاولة بهذا الرقم.",
     too_many_orders: "وصل هذا المطعم التجريبي للحد الأقصى من الطلبات. ابدأ من جديد للمتابعة.",
     order_id_taken: "تعذّر إرسال الطلب. حاول مرة أخرى.",
@@ -75,7 +76,7 @@ export const ar: Dictionary = {
     ticketLanded: (n) => `وصل بون ${n} إلى المطبخ`,
     seeGuest: "شاهد الموبايل",
     guestSees: (text) => `يظهر للضيف الآن: ${text}`,
-    phoneRegion: "موبايل الضيف، طاولة 7",
+    phoneRegion: (table) => `موبايل الضيف، طاولة ${table}`,
     kitchenRegion: "شاشة المطبخ",
   },
   invite: {
@@ -93,12 +94,15 @@ export const ar: Dictionary = {
     preparing: "جارٍ تجهيز الرمز",
   },
   guest: {
-    title: (n) => `طاولة ${n} · مطبخ صفية`,
+    title: (n, restaurant) => `طاولة ${n} · ${restaurant}`,
     callWaiter: "نداء الجرسون",
     waiterCalled: "الجرسون قادم",
     cancelCall: "إلغاء النداء",
     categories: "أقسام القائمة",
-    currencyNote: "الأسعار بالجنيه المصري، وتُضاف ضريبة القيمة المضافة 14% على الحساب.",
+    currencyNote: (vat) =>
+      vat > 0
+        ? `الأسعار بالجنيه المصري، وتُضاف ضريبة القيمة المضافة ${vat}% على الحساب.`
+        : "الأسعار بالجنيه المصري.",
     soldOut: "نفد",
     required: "اختر واحدًا",
     optional: "اختياري",
@@ -115,10 +119,16 @@ export const ar: Dictionary = {
     emptyCart: "اختر صنفًا لتبدأ طلبك.",
     send: "أرسل للمطبخ",
     subtotal: "المجموع",
-    vat: "ضريبة 14%",
+    vat: (percent) => `ضريبة ${percent}%`,
     total: "الإجمالي",
     lineSoldOut: "نفد للتو. احذفه لإرسال الباقي.",
-    removeSoldOut: "احذف ما نفد",
+    lineOffMenu: "لم يعد في القائمة. احذفه لإرسال الباقي.",
+    lineChanged: "تغيّر هذا الصنف. احذفه واختره من جديد.",
+    removeBlocked: "احذف غير المتاح",
+    offMenu: "خرج هذا الصنف من القائمة للتو.",
+    offMenuError: (names) => `لم يعد في القائمة: ${names}. احذفه لإرسال الباقي.`,
+    changedError: (names) => `تغيّرت القائمة في: ${names}. احذفه واختره من جديد.`,
+    formerDish: "صنف سابق",
     status: {
       new: "طلبك وصل المطبخ",
       preparing: "طلبك على النار الآن",
@@ -136,7 +146,7 @@ export const ar: Dictionary = {
   },
   kitchen: {
     title: "المطبخ",
-    pageTitle: "المطبخ · مطبخ صفية",
+    pageTitle: (restaurant) => `المطبخ · ${restaurant}`,
     advance: {
       new: "ابدأ التحضير",
       preparing: "الطلب جاهز",
@@ -175,7 +185,7 @@ export const ar: Dictionary = {
   },
   owner: {
     title: "شاشة المالك",
-    pageTitle: "شاشة المالك · مطبخ صفية",
+    pageTitle: (restaurant) => `شاشة المالك · ${restaurant}`,
     today: "اليوم",
     since: (time) => `منذ الافتتاح ${time}`,
     orders: "الطلبات",

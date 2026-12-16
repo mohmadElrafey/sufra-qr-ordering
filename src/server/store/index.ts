@@ -3,7 +3,7 @@ import { Pool } from "pg";
 import { LIMITS } from "@/domain/limits";
 import { createMemoryStore } from "./memory";
 import { createPostgresStore } from "./postgres";
-import type { DemoStore } from "./types";
+import type { Store } from "./types";
 
 export class StorageNotConfigured extends Error {
   constructor() {
@@ -16,14 +16,14 @@ export class StorageNotConfigured extends Error {
 }
 
 // Kept on globalThis so that hot reloading in development does not wipe the demos.
-const holder = globalThis as typeof globalThis & { sufraStore?: DemoStore };
+const holder = globalThis as typeof globalThis & { sufraStore?: Store };
 
-export function getStore(): DemoStore {
+export function getStore(): Store {
   holder.sufraStore ??= openStore();
   return holder.sufraStore;
 }
 
-function openStore(): DemoStore {
+function openStore(): Store {
   const url = process.env.DATABASE_URL;
   if (url) return openPostgres(url);
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_MEMORY_STORE !== "1") {
@@ -32,7 +32,7 @@ function openStore(): DemoStore {
   return createMemoryStore(LIMITS);
 }
 
-function openPostgres(connectionString: string): DemoStore {
+function openPostgres(connectionString: string): Store {
   // Many serverless instances share one database, so each keeps few connections and drops idle ones.
   const pool = new Pool({
     connectionString,

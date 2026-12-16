@@ -8,6 +8,9 @@ export type RestaurantEvent =
   | { type: "stockChanged"; itemId: string; soldOut: boolean }
   | { type: "billPaid"; table: number };
 
+const added = (before: readonly string[], after: readonly string[]) =>
+  after.filter((id) => !before.includes(id));
+
 /** What happened between two states, however many steps lie in between (a poll can skip several). */
 export function eventsBetween(before: Restaurant, after: Restaurant): RestaurantEvent[] {
   if (before === after) return [];
@@ -21,8 +24,10 @@ export function eventsBetween(before: Restaurant, after: Restaurant): Restaurant
     .filter((call) => !before.calls.some((c) => c.id === call.id))
     .map((call) => ({ type: "callArrived", call }) as const);
   const stock = [
-    ...after.soldOut.filter((id) => !before.soldOut.includes(id)).map((id) => [id, true] as const),
-    ...before.soldOut.filter((id) => !after.soldOut.includes(id)).map((id) => [id, false] as const),
+    ...added(before.soldOut, after.soldOut).map((id) => [id, true] as const),
+    ...added(after.soldOut, before.soldOut).map((id) => [id, false] as const),
+    ...added(after.restocked, before.restocked).map((id) => [id, true] as const),
+    ...added(before.restocked, after.restocked).map((id) => [id, false] as const),
   ].map(([itemId, soldOut]) => ({ type: "stockChanged", itemId, soldOut }) as const);
 
   // A bill call only closes by being paid. Orders alone do not tell: a guest's view loses them both

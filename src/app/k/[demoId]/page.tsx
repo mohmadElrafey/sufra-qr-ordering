@@ -4,12 +4,14 @@ import { ConnectionBanner } from "@/components/demo/connection-banner";
 import { ExpiredPage } from "@/components/demo/expired";
 import { KitchenBoard } from "@/components/kitchen/kitchen-board";
 import { dictionaryFor } from "@/i18n";
-import { loadDemo } from "@/server/pages";
+import { loadDemo, publishedContent } from "@/server/pages";
 import { requestLocale } from "@/server/session";
 
 export async function generateMetadata(): Promise<Metadata> {
+  const locale = await requestLocale();
+  const { name } = (await publishedContent()).content;
   return {
-    title: dictionaryFor(await requestLocale()).kitchen.pageTitle,
+    title: dictionaryFor(locale).kitchen.pageTitle(name[locale]),
     robots: { index: false },
   };
 }

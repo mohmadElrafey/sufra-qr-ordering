@@ -1,6 +1,9 @@
-import type { Cart } from "./cart";
+import { keepOrderable, type Cart } from "./cart";
+import { tableNumbers, type Content } from "./content";
+import { DEMO_TABLE } from "./limits";
+import { allItems, defaultChoices, findItem, fitChoices, type Menu } from "./menu";
 import { STATUSES, type DraftLine, type Order, type Status } from "./orders";
-import { priceLine, type Restaurant } from "./restaurant";
+import { priceLine, soldOutItems, type Restaurant } from "./restaurant";
 import type { Locale, Text } from "./text";
 
 const MINUTE = 60_000;
@@ -198,14 +201,37 @@ const SERVICE: SeedOrder[] = [
   },
 ];
 
-const draft = ([itemId, quantity, choices = [], note]: SeedLine, locale: Locale): DraftLine => ({
-  itemId,
-  quantity,
-  choices,
-  note: note?.[locale] ?? "",
-});
+/**
+ * The stories above name dishes of the original menu. A dish the owner has changed gets the nearest
+ * valid options; one that is gone makes way for another dish, so any menu fills the kitchen.
+ */
+function draftsFor(seed: SeedOrder, index: number, menu: Menu, locale: Locale): DraftLine[] {
+  const dishes = allItems(menu);
+  const drafts: DraftLine[] = [];
+  seed.lines.forEach(([itemId, quantity, choices = [], note], i) => {
+    const known = findItem(menu, itemId);
+    const item = known ?? dishes[(index + i) % dishes.length];
+    if (!item || drafts.some((d) => d.itemId === item.id)) return;
+    drafts.push({
+      itemId: item.id,
+      quantity,
+      choices: fitChoices(item, known ? choices : []),
+      note: (known && note?.[locale]) ?? "",
+    });
+  });
+  return drafts;
+}
 
-function buildOrder(seed: SeedOrder, index: number, now: number, locale: Locale): Order {
+/** Keeps the visitor's table free, and finds a place for parties whose table does not exist. */
+function seatingFor(content: Content) {
+  const visitorTable = Math.min(DEMO_TABLE, content.tables);
+  const others = tableNumbers(content).filter((table) => table !== visitorTable);
+  const seat = (table: number) =>
+    others.includes(table) ? table : (others[table % others.length] ?? table);
+  return { visitorTable, seat };
+}
+
+function buildOrder(seed: SeedOrder, index: number, now: number, lines: DraftLine[], menu: Menu) {
   const at = (minutes: number) => Math.round(now - minutes * MINUTE);
   const times: Order["times"] = { new: at(seed.ago[0]) };
   let status: Status = "new";
@@ -216,17 +242,13 @@ function buildOrder(seed: SeedOrder, index: number, now: number, locale: Locale)
     Object.assign(times, { [s]: at(minutes) });
   });
 
-  const lines = seed.lines.map((line, i) => {
-    const priced = priceLine(draft(line, locale));
-    if (!priced) throw new Error(`Seed order ${index + 1} has an invalid line: ${line[0]}`);
-    return { ...priced, done: seed.ticked?.includes(i) ?? false };
-  });
-
   return {
     id: `seed-${index + 1}`,
     number: index + 1,
-    table: seed.table,
-    lines,
+    lines: lines.flatMap((line, i) => {
+      const priced = priceLine(line, menu);
+      return priced ? [{ ...priced, done: seed.ticked?.includes(i) ?? false }] : [];
+    }),
     status,
     times,
     settledAt: seed.paid ? at((seed.ago[3] ?? 0) - 10) : null,
@@ -237,20 +259,39 @@ function buildOrder(seed: SeedOrder, index: number, now: number, locale: Locale)
  * A restaurant in the middle of lunch. It depends only on its arguments, so the server can
  * render it into the first response before any demo has been stored.
  */
-export function seedRestaurant(now: number, locale: Locale): Restaurant {
+export function seedRestaurant(now: number, locale: Locale, content: Content): Restaurant {
+  const { menu } = content;
+  const { visitorTable, seat } = seatingFor(content);
   return {
     openedAt: now - 222 * MINUTE,
     nextNumber: SERVICE.length + 1,
-    orders: SERVICE.map((seed, i) => buildOrder(seed, i, now, locale)),
-    soldOut: ["rice-pudding"],
-    calls: [{ id: "seed-call", table: 3, kind: "bill", at: now - 0.7 * MINUTE }],
+    orders: SERVICE.map((seed, i) => ({
+      ...buildOrder(seed, i, now, draftsFor(seed, i, menu, locale), menu),
+      table: seat(seed.table),
+    })),
+    soldOut: [],
+    restocked: [],
+    calls: [{ id: "seed-call", table: seat(3), kind: "bill", at: now - 0.7 * MINUTE }],
     moves: [],
     phoneJoinedAt: null,
+    visitorTable,
   };
 }
 
-/** The visitor's phone arrives with something chosen, so one tap is enough to see a ticket print. */
-export const SAMPLE_CART: Cart = [
+const SAMPLE_CART: Cart = [
   { itemId: "koshari", quantity: 1, choices: ["large", "onions"], note: "" },
   { itemId: "lemon-mint", quantity: 2, choices: ["normal"], note: "" },
 ];
+
+/** The visitor's phone arrives with something chosen, so one tap is enough to see a ticket print. */
+export function sampleCart(state: Restaurant, menu: Menu): Cart {
+  const soldOut = soldOutItems(state, menu);
+  const available = allItems(menu).filter((item) => !soldOut.includes(item.id));
+  const usual = keepOrderable(SAMPLE_CART, menu).filter((l) => !soldOut.includes(l.itemId));
+  const [first] = available;
+  const cart =
+    usual.length > 0 || !first
+      ? usual
+      : [{ itemId: first.id, quantity: 1, choices: defaultChoices(first), note: "" }];
+  return cart.map((line) => ({ ...line, name: findItem(menu, line.itemId)?.name }));
+}

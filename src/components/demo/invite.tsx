@@ -7,17 +7,17 @@ import { Dialog } from "@/components/ui/dialog";
 import { CheckIcon, OpenIcon, QrIcon } from "@/components/ui/icons";
 import { Plaque } from "@/components/ui/plaque";
 import { QrCode } from "@/components/ui/qr-code";
-import { DEMO_TABLE } from "@/domain/limits";
 import { useI18n } from "@/i18n/provider";
 
 function useGuestLink(): string | null {
   const origin = useOrigin();
-  const { id } = useLive();
-  return origin && id ? `${origin}/t/${id}/${DEMO_TABLE}` : null;
+  const { id, restaurant } = useLive();
+  return origin && id ? `${origin}/t/${id}/${restaurant.visitorTable}` : null;
 }
 
 function Code({ link, className }: { link: string | null; className: string }) {
   const { t } = useI18n();
+  const table = useLive().restaurant.visitorTable;
   if (!link) {
     return (
       <div
@@ -27,19 +27,24 @@ function Code({ link, className }: { link: string | null; className: string }) {
       />
     );
   }
-  return <QrCode value={link} label={t.invite.qr(DEMO_TABLE)} className={className} />;
+  return <QrCode value={link} label={t.invite.qr(table)} className={className} />;
 }
 
 /** The folded card that stands on the table next to the phone. */
 export function TentCard() {
   const { t } = useI18n();
   const link = useGuestLink();
-  const joined = useLive().restaurant.phoneJoinedAt !== null;
+  const { visitorTable, phoneJoinedAt } = useLive().restaurant;
+  const joined = phoneJoinedAt !== null;
   return (
     <aside className="w-48 shrink-0 min-[75rem]:w-40 min-[85rem]:w-48">
       <div className="bg-enamel p-3 text-center shadow-card">
         <div className="border-2 border-rim px-2 pb-3 pt-3">
-          <Plaque number={DEMO_TABLE} label={t.table(DEMO_TABLE)} className="size-14 text-4xl" />
+          <Plaque
+            number={visitorTable}
+            label={t.table(visitorTable)}
+            className="size-14 text-4xl"
+          />
           <Code link={link} className="mx-auto mt-2 aspect-square w-full" />
           <div role="status">
             {joined ? (

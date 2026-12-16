@@ -1,13 +1,14 @@
-import { getItem } from "@/domain/menu";
-import type { Locale } from "@/domain/text";
-import type { Dictionary } from "@/i18n";
+import { useLive } from "@/client/live-context";
+import { findItem } from "@/domain/menu";
+import { useI18n } from "@/i18n/provider";
 import type { ApiError } from "@/shared/protocol";
 
-export function errorText(error: ApiError, t: Dictionary, locale: Locale): string {
-  if (error.code !== "sold_out") return t.errors[error.code];
-  return t.soldOutError(
-    new Intl.ListFormat(locale, { type: "conjunction" }).format(
-      error.itemIds.map((id) => getItem(id).name[locale]),
-    ),
-  );
+export function useErrorText() {
+  const { t, locale } = useI18n();
+  const { menu } = useLive().content;
+  return (error: ApiError): string => {
+    if (error.code !== "sold_out") return t.errors[error.code];
+    const names = error.itemIds.flatMap((id) => findItem(menu, id)?.name[locale] ?? []);
+    return t.soldOutError(new Intl.ListFormat(locale, { type: "conjunction" }).format(names));
+  };
 }

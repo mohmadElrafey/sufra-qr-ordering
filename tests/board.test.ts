@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { SAMPLE_CART, seedRestaurant } from "@/domain/seed";
+import { sampleCart, seedRestaurant } from "@/domain/seed";
 import { keepOrderable } from "@/domain/cart";
 import { dayNumbers } from "@/domain/stats";
 import { formatElapsed, ticketsIn, urgency, waitingMs } from "@/domain/tickets";
 import type { Order } from "@/domain/orders";
-import { emptyRestaurant, line, MINUTE, move, NOW, place, run } from "./helpers";
+import { CONTENT, emptyRestaurant, errorOf, line, MINUTE, move, NOW, place, run } from "./helpers";
 
 const firstOrder = (state: { orders: readonly Order[] }): Order => {
   const order = state.orders[0];
@@ -15,9 +15,9 @@ const firstOrder = (state: { orders: readonly Order[] }): Order => {
 describe("ticket clock", () => {
   it("warns at the threshold, not before", () => {
     const order = firstOrder(run(emptyRestaurant(), place("a")));
-    expect(urgency(order, NOW + 3 * MINUTE - 1)).toBe("fine");
-    expect(urgency(order, NOW + 3 * MINUTE)).toBe("soon");
-    expect(urgency(order, NOW + 5 * MINUTE)).toBe("late");
+    expect(urgency(order, NOW + 3 * MINUTE - 1, CONTENT.waits)).toBe("fine");
+    expect(urgency(order, NOW + 3 * MINUTE, CONTENT.waits)).toBe("soon");
+    expect(urgency(order, NOW + 5 * MINUTE, CONTENT.waits)).toBe("late");
   });
 
   it("restarts when the food is ready and stops mattering once served", () => {
@@ -27,7 +27,7 @@ describe("ticket clock", () => {
     ]);
     expect(waitingMs(firstOrder(ready), NOW + 21 * MINUTE)).toBe(MINUTE);
     const served = run(ready, [move("a", "served"), NOW + 21 * MINUTE]);
-    expect(urgency(firstOrder(served), NOW + 500 * MINUTE)).toBe("fine");
+    expect(urgency(firstOrder(served), NOW + 500 * MINUTE, CONTENT.waits)).toBe("fine");
   });
 
   it("formats minutes, long waits and clock skew", () => {
@@ -62,7 +62,7 @@ describe("today's numbers", () => {
       move("b", "preparing"),
       [move("b", "ready"), NOW + 20 * MINUTE],
     );
-    expect(dayNumbers(state.orders, 2)).toEqual({
+    expect(dayNumbers(state.orders, 2)).toMatchObject({
       orders: 3,
       revenue: 3 * 25_00 + 2 * 45_00 + 2 * 80_00,
       averagePrepMs: 15 * MINUTE,
@@ -75,13 +75,13 @@ describe("today's numbers", () => {
 });
 
 describe("seeded lunch service", () => {
-  const state = seedRestaurant(NOW, "en");
+  const state = seedRestaurant(NOW, "en", CONTENT);
 
   it("has work on every rail, one late ticket and a free table for the visitor", () => {
     for (const status of ["new", "preparing", "ready", "served"] as const) {
       expect(ticketsIn(state.orders, status).length).toBeGreaterThan(0);
     }
-    const late = state.orders.filter((o) => urgency(o, NOW) === "late");
+    const late = state.orders.filter((o) => urgency(o, NOW, CONTENT.waits) === "late");
     expect(late).toHaveLength(1);
     expect(state.orders.some((o) => o.table === 7)).toBe(false);
   });
@@ -98,7 +98,9 @@ describe("seeded lunch service", () => {
   });
 
   it("gives the visitor a cart that can be sent as it is", () => {
-    expect(keepOrderable(SAMPLE_CART)).toEqual(SAMPLE_CART);
-    expect(SAMPLE_CART.some((l) => state.soldOut.includes(l.itemId))).toBe(false);
+    const cart = sampleCart(state, CONTENT.menu);
+    expect(cart.map((l) => l.itemId)).toEqual(["koshari", "lemon-mint"]);
+    expect(keepOrderable(cart, CONTENT.menu)).toEqual(cart);
+    expect(errorOf(state, place("sample", 7, [...cart]))).toBeNull();
   });
 });

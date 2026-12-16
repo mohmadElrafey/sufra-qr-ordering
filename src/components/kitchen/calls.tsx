@@ -1,6 +1,6 @@
 "use client";
 
-import { useNow } from "@/client/live-context";
+import { useLive, useNow } from "@/client/live-context";
 import { Plaque } from "@/components/ui/plaque";
 import { totalsFor } from "@/domain/pricing";
 import { openOrders } from "@/domain/restaurant";
@@ -12,13 +12,17 @@ import type { Kitchen } from "./use-kitchen";
 export function Calls({ kitchen }: { kitchen: Kitchen }) {
   const { t, format } = useI18n();
   const now = useNow();
+  const { vatPercent } = useLive().content;
   const { calls } = kitchen.restaurant;
   if (calls.length === 0) return null;
   return (
     <ul className="flex max-h-32 flex-wrap gap-2 overflow-y-auto px-3 pb-2 @5xl:px-5">
       {calls.map((call) => {
         const isBill = call.kind === "bill";
-        const bill = totalsFor(openOrders(kitchen.restaurant, call.table).flatMap((o) => o.lines));
+        const bill = totalsFor(
+          openOrders(kitchen.restaurant, call.table).flatMap((o) => o.lines),
+          vatPercent,
+        );
         return (
           <li
             key={call.id}

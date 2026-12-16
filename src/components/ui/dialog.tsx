@@ -30,6 +30,16 @@ export function Dialog(props: {
         event.preventDefault();
         props.onClose();
       }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        // Browsers let a page stop only the first Escape; handled here, the parent always decides.
+        event.preventDefault();
+        props.onClose();
+      }}
+      onClose={() => {
+        // Closed by the browser itself, such as a repeated back gesture. Closing is up to the parent.
+        if (ref.current && !ref.current.open) ref.current.showModal();
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) props.onClose();
       }}

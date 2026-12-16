@@ -1,5 +1,6 @@
-import { LIMITS, isTable } from "./limits";
-import { findItem, type MenuItem } from "./menu";
+import type { Content } from "./content";
+import { LIMITS } from "./limits";
+import { allItems, chosenOptions, findItem, type Menu, type MenuItem } from "./menu";
 import {
   advance,
   canMove,
@@ -9,7 +10,8 @@ import {
   type OrderLine,
   type Status,
 } from "./orders";
-import { unitPrice } from "./pricing";
+import { subtotalOf, unitPrice } from "./pricing";
+import { cleanText } from "./text";
 
 export type CallKind = "waiter" | "bill";
 export type TableCall = { id: string; table: number; kind: CallKind; at: number };
@@ -20,16 +22,27 @@ export type Restaurant = {
   openedAt: number;
   nextNumber: number;
   orders: readonly Order[];
+  /** The kitchen's own switches where they differ from the menu. `soldOutItems` gives the result. */
   soldOut: readonly string[];
+  restocked: readonly string[];
   calls: readonly TableCall[];
   /** Recent kitchen moves, newest last. Only the newest can be undone. */
   moves: readonly Move[];
   /** Set once a second device opens a table link. */
   phoneJoinedAt: number | null;
+  /** Where the visitor sits on the home page. Fixed for life, even if the owner removes tables. */
+  visitorTable: number;
 };
 
 export type Command =
-  | { type: "placeOrder"; orderId: string; table: number; lines: readonly DraftLine[] }
+  | {
+      type: "placeOrder";
+      orderId: string;
+      table: number;
+      lines: readonly DraftLine[];
+      /** The sum before VAT that the guest was shown. The order is refused if it is not that sum. */
+      expected?: number;
+    }
   | { type: "moveOrder"; moveId: string; orderId: string; to: Status }
   | { type: "undoMove"; moveId: string }
   | { type: "tickLine"; orderId: string; line: number; done: boolean }
@@ -45,6 +58,7 @@ export type DomainError =
         | "empty_order"
         | "order_too_big"
         | "invalid_line"
+        | "prices_changed"
         | "unknown_table"
         | "too_many_orders"
         | "order_id_taken"
@@ -68,10 +82,15 @@ const fail = (code: Exclude<DomainError["code"], "sold_out">): Outcome => ({
  * The only way a restaurant changes. It is pure and every command is safe to repeat, so the server
  * uses it to decide and the browser uses the same function to show the result before the server answers.
  */
-export function applyCommand(state: Restaurant, command: Command, now: number): Outcome {
+export function applyCommand(
+  state: Restaurant,
+  command: Command,
+  now: number,
+  content: Content,
+): Outcome {
   switch (command.type) {
     case "placeOrder":
-      return placeOrder(state, command, now);
+      return placeOrder(state, command, now, content);
     case "moveOrder":
       return moveOrder(state, command, now);
     case "undoMove":
@@ -79,9 +98,9 @@ export function applyCommand(state: Restaurant, command: Command, now: number): 
     case "tickLine":
       return tickLine(state, command);
     case "setSoldOut":
-      return setSoldOut(state, command);
+      return setSoldOut(state, command, content.menu);
     case "callStaff":
-      return callStaff(state, command, now);
+      return callStaff(state, command, now, content);
     case "closeCall":
       return closeCall(state, command.callId, now);
     case "joinTable":
@@ -91,9 +110,14 @@ export function applyCommand(state: Restaurant, command: Command, now: number): 
 
 type Of<T extends Command["type"]> = Extract<Command, { type: T }>;
 
-function placeOrder(state: Restaurant, command: Of<"placeOrder">, now: number): Outcome {
-  const { orderId, table, lines } = command;
-  if (!isTable(table)) return fail("unknown_table");
+function placeOrder(
+  state: Restaurant,
+  command: Of<"placeOrder">,
+  now: number,
+  content: Content,
+): Outcome {
+  const { orderId, table, lines, expected } = command;
+  if (!isTable(state, content, table)) return fail("unknown_table");
 
   const existing = state.orders.find((o) => o.id === orderId);
   if (existing) return existing.table === table ? done(state) : fail("order_id_taken");
@@ -107,15 +131,15 @@ function placeOrder(state: Restaurant, command: Of<"placeOrder">, now: number): 
 
   const priced: OrderLine[] = [];
   for (const line of lines) {
-    const pricedLine = priceLine(line);
+    const pricedLine = priceLine(line, content.menu);
     if (!pricedLine) return fail("invalid_line");
     priced.push(pricedLine);
   }
 
-  const soldOut = [...new Set(lines.map((l) => l.itemId))].filter((id) =>
-    state.soldOut.includes(id),
-  );
+  const ordered = lines.map((l) => l.itemId);
+  const soldOut = soldOutItems(state, content.menu).filter((id) => ordered.includes(id));
   if (soldOut.length > 0) return { ok: false, error: { code: "sold_out", itemIds: soldOut } };
+  if (expected !== undefined && expected !== subtotalOf(priced)) return fail("prices_changed");
 
   const order: Order = {
     id: orderId,
@@ -129,8 +153,9 @@ function placeOrder(state: Restaurant, command: Of<"placeOrder">, now: number): 
   return done({ ...state, nextNumber: state.nextNumber + 1, orders: [...state.orders, order] });
 }
 
-export function priceLine(line: DraftLine): OrderLine | null {
-  const item = findItem(line.itemId);
+/** The line as the kitchen gets it, or null if the menu does not offer it like that. */
+export function priceLine(line: DraftLine, menu: Menu): OrderLine | null {
+  const item = findItem(menu, line.itemId);
   const quantityOk =
     Number.isInteger(line.quantity) &&
     line.quantity >= 1 &&
@@ -141,6 +166,9 @@ export function priceLine(line: DraftLine): OrderLine | null {
     quantity: line.quantity,
     choices: [...line.choices],
     note: cleanNote(line.note),
+    name: item.name,
+    options: chosenOptions(item, line.choices).map((c) => c.name),
+    art: item.art,
     unitPrice: unitPrice(item, line.choices),
     done: false,
   };
@@ -155,13 +183,8 @@ function choicesAreValid(item: MenuItem, choices: readonly string[]): boolean {
   );
 }
 
-/** Control and text-direction characters could garble a ticket, so they never reach the kitchen. */
 export function cleanNote(note: string): string {
-  const plain = note
-    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return Array.from(plain).slice(0, LIMITS.noteLength).join("");
+  return Array.from(cleanText(note)).slice(0, LIMITS.noteLength).join("");
 }
 
 function moveOrder(state: Restaurant, command: Of<"moveOrder">, now: number): Outcome {
@@ -200,15 +223,36 @@ function tickLine(state: Restaurant, command: Of<"tickLine">): Outcome {
   return done(replaceOrder(state, { ...order, lines }));
 }
 
-function setSoldOut(state: Restaurant, command: Of<"setSoldOut">): Outcome {
-  if (!findItem(command.itemId)) return fail("unknown_item");
-  const others = state.soldOut.filter((id) => id !== command.itemId);
-  return done({ ...state, soldOut: command.soldOut ? [...others, command.itemId] : others });
+/** What guests cannot order now: the menu's own setting, unless the kitchen decided otherwise. */
+export function soldOutItems(state: Restaurant, menu: Menu): string[] {
+  return allItems(menu)
+    .filter((i) => (i.soldOut ? !state.restocked.includes(i.id) : state.soldOut.includes(i.id)))
+    .map((i) => i.id);
 }
 
-function callStaff(state: Restaurant, command: Of<"callStaff">, now: number): Outcome {
+function setSoldOut(state: Restaurant, command: Of<"setSoldOut">, menu: Menu): Outcome {
+  const { itemId, soldOut } = command;
+  const item = findItem(menu, itemId);
+  if (!item) return fail("unknown_item");
+  const mark = (ids: readonly string[], on: boolean) => {
+    const others = ids.filter((id) => id !== itemId);
+    return on ? [...others, itemId] : others;
+  };
+  return done({
+    ...state,
+    soldOut: mark(state.soldOut, soldOut && !item.soldOut),
+    restocked: mark(state.restocked, !soldOut && item.soldOut),
+  });
+}
+
+function callStaff(
+  state: Restaurant,
+  command: Of<"callStaff">,
+  now: number,
+  content: Content,
+): Outcome {
   const { callId, table, kind } = command;
-  if (!isTable(table)) return fail("unknown_table");
+  if (!isTable(state, content, table)) return fail("unknown_table");
   if (state.calls.some((c) => c.id === callId || (c.table === table && c.kind === kind))) {
     return done(state);
   }
@@ -242,6 +286,14 @@ function replaceOrder(state: Restaurant, order: Order): Restaurant {
 /** The unpaid orders of a table, oldest first: what its running bill is made of. */
 export function openOrders(state: Restaurant, table: number): Order[] {
   return state.orders.filter((o) => o.table === table && o.settledAt === null);
+}
+
+/** Guests at a table the owner has just removed can still finish their visit. */
+export function isTable(state: Restaurant, content: Content, table: number): boolean {
+  if (!Number.isInteger(table) || table < 1) return false;
+  return (
+    table <= content.tables || table === state.visitorTable || openOrders(state, table).length > 0
+  );
 }
 
 /** What a guest's own device may receive: the shared menu state, but only their table's orders. */

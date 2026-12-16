@@ -21,6 +21,14 @@ export function formattersFor(locale: Locale) {
     hourCycle: "h23",
     timeZone: "Africa/Cairo",
   });
+  const moment = new Intl.DateTimeFormat(tag, {
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "Africa/Cairo",
+  });
   // The currency style of Intl differs between ICU versions ("EGP", "E£", extra direction marks),
   // which would make the server's text and the browser's text disagree. The figure comes from Intl,
   // the unit from the dictionary.
@@ -36,5 +44,6 @@ export function formattersFor(locale: Locale) {
     /** Just the figure, as on a printed menu. */
     figure: (piastres: number) => whole.format(piastres / 100),
     time: (at: number) => clock.format(at),
+    moment: (at: number) => moment.format(at),
   };
 }

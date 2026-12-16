@@ -1,14 +1,15 @@
 "use client";
 
+import { useLive } from "@/client/live-context";
 import { BellIcon, CheckIcon } from "@/components/ui/icons";
 import { LanguageSwitch } from "@/components/ui/language-switch";
 import { Plaque } from "@/components/ui/plaque";
-import { RESTAURANT } from "@/domain/menu";
 import { useI18n } from "@/i18n/provider";
 import type { Guest } from "./use-guest";
 
 export function Masthead({ guest, standalone }: { guest: Guest; standalone: boolean }) {
   const { t, pick } = useI18n();
+  const { content } = useLive();
   const Title = standalone ? "h1" : "h2";
   return (
     <header className="flex items-center gap-2.5 px-4 pb-1.5 pt-2.5">
@@ -16,7 +17,7 @@ export function Masthead({ guest, standalone }: { guest: Guest; standalone: bool
       <Title
         className={`min-w-0 flex-1 font-display leading-none text-tomato rtl:leading-[1.15] ${standalone ? "text-2xl" : "text-[1.7rem]"}`}
       >
-        {pick(RESTAURANT)}
+        {pick(content.name)}
       </Title>
       {standalone && <LanguageSwitch className="px-1.5 text-sm" />}
       <WaiterButton guest={guest} />

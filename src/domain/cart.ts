@@ -1,10 +1,14 @@
+import type { Content } from "./content";
 import { LIMITS } from "./limits";
-import { findItem } from "./menu";
+import { findItem, type Menu } from "./menu";
 import type { DraftLine } from "./orders";
 import { priceLine } from "./restaurant";
 import { totalsFor, unitPrice, type Totals } from "./pricing";
+import type { Text } from "./text";
 
-export type Cart = readonly DraftLine[];
+/** The name is for when the dish leaves the menu while it is in the cart. */
+export type CartLine = DraftLine & { name?: Text };
+export type Cart = readonly CartLine[];
 
 /** Two lines are the same dish only if the options and the note match too. */
 export function lineKey(line: DraftLine): string {
@@ -25,7 +29,7 @@ export function roomFor(cart: Cart, line: DraftLine): number {
   );
 }
 
-export function addLine(cart: Cart, line: DraftLine): Cart {
+export function addLine(cart: Cart, line: CartLine): Cart {
   const quantity = Math.min(line.quantity, roomFor(cart, line));
   if (quantity <= 0) return cart;
   const key = lineKey(line);
@@ -45,20 +49,34 @@ export function removeLine(cart: Cart, key: string): Cart {
   return cart.filter((l) => lineKey(l) !== key);
 }
 
-export function soldOutInCart(cart: Cart, soldOut: readonly string[]): string[] {
-  return [...new Set(cart.map((l) => l.itemId))].filter((id) => soldOut.includes(id));
+/** Why a line cannot be sent as it is. `changed`: the dish is still there, but not with these options. */
+export type LineProblem = "sold_out" | "off_menu" | "changed";
+
+export function lineProblem(
+  line: DraftLine,
+  menu: Menu,
+  soldOut: readonly string[],
+): LineProblem | null {
+  if (!findItem(menu, line.itemId)) return "off_menu";
+  if (soldOut.includes(line.itemId)) return "sold_out";
+  return priceLine(line, menu) ? null : "changed";
 }
 
-export function cartTotals(cart: Cart): Totals {
-  return totalsFor(
-    cart.flatMap((l) => {
-      const item = findItem(l.itemId);
-      return item ? [{ unitPrice: unitPrice(item, l.choices), quantity: l.quantity }] : [];
-    }),
-  );
+/** At today's prices; null once the dish is off the menu. */
+export function lineUnitPrice(line: DraftLine, menu: Menu): number | null {
+  const item = findItem(menu, line.itemId);
+  return item ? unitPrice(item, line.choices) : null;
 }
 
-/** A cart read back from the device may be from an older menu; keep only what can still be ordered. */
-export function keepOrderable(cart: Cart): Cart {
-  return cart.filter((l) => priceLine(l) !== null).reduce<Cart>(addLine, []);
+export function cartTotals(cart: Cart, { menu, vatPercent }: Content): Totals {
+  const lines = cart.map((l) => ({
+    unitPrice: lineUnitPrice(l, menu) ?? 0,
+    quantity: l.quantity,
+  }));
+  return totalsFor(lines, vatPercent);
+}
+
+/** Only what the menu accepts as it is. */
+export function keepOrderable(cart: Cart, menu: Menu): Cart {
+  return cart.filter((l) => priceLine(l, menu) !== null).reduce<Cart>(addLine, []);
 }

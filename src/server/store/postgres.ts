@@ -1,6 +1,6 @@
-import type { Restaurant } from "@/domain/restaurant";
+import { upgradeRestaurant, type OldRestaurant } from "@/domain/upgrade";
 import { windowEnd } from "./memory";
-import type { DemoStore, StoreLimits } from "./types";
+import type { Store, StoreLimits } from "./types";
 
 /** The small part of a Postgres client this store needs; `pg` and PGlite both fit it. */
 export interface SqlClient {
@@ -26,10 +26,19 @@ const SCHEMA = `
     hits integer NOT NULL,
     ends_at timestamptz NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS sufra_content (
+    id text PRIMARY KEY,
+    doc jsonb,
+    version integer NOT NULL,
+    updated_at timestamptz NOT NULL
+  );
   COMMIT;
 `;
 
-export function createPostgresStore(client: SqlClient, limits: StoreLimits): DemoStore {
+/** The site has one document; the key leaves room without a schema change. */
+const SITE = "site";
+
+export function createPostgresStore(client: SqlClient, limits: StoreLimits): Store {
   let schemaReady: Promise<unknown> | null = null;
   const ensureSchema = () => {
     schemaReady ??= client.exec(SCHEMA).catch((error: unknown) => {
@@ -62,19 +71,21 @@ export function createPostgresStore(client: SqlClient, limits: StoreLimits): Dem
     },
 
     async read(id, now) {
-      const [row] = await query<{ state: Restaurant; version: number }>(
+      const [row] = await query<{ state: OldRestaurant; version: number }>(
         "SELECT state, version FROM sufra_demos WHERE id = $1 AND expires_at > $2",
         [id, new Date(now)],
       );
-      return row ?? null;
+      return row ? { state: upgradeRestaurant(row.state), version: row.version } : null;
     },
 
-    async readVersion(id, now) {
-      const [row] = await query<{ version: number }>(
-        "SELECT version FROM sufra_demos WHERE id = $1 AND expires_at > $2",
-        [id, new Date(now)],
+    async readVersions(id, now) {
+      const [row] = await query<{ demo: number; content: number }>(
+        `SELECT version AS demo,
+           COALESCE((SELECT version FROM sufra_content WHERE id = $3), 0) AS content
+         FROM sufra_demos WHERE id = $1 AND expires_at > $2`,
+        [id, new Date(now), SITE],
       );
-      return row?.version ?? null;
+      return row ?? null;
     },
 
     async replace(id, expectedVersion, state) {
@@ -83,6 +94,41 @@ export function createPostgresStore(client: SqlClient, limits: StoreLimits): Dem
          WHERE id = $1 AND version = $2 RETURNING version`,
         [id, expectedVersion, JSON.stringify(state)],
       );
+      return rows.length === 1;
+    },
+
+    async countDemos(now) {
+      const [row] = await query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM sufra_demos WHERE expires_at > $1",
+        [new Date(now)],
+      );
+      return row?.count ?? 0;
+    },
+
+    async readContent() {
+      const [row] = await query<{ doc: unknown; version: number; updated_at: Date }>(
+        "SELECT doc, version, updated_at FROM sufra_content WHERE id = $1",
+        [SITE],
+      );
+      return row
+        ? { document: row.doc, version: row.version, savedAt: row.updated_at.getTime() }
+        : null;
+    },
+
+    async replaceContent(expectedVersion, document, now) {
+      const values = [SITE, document && JSON.stringify(document), new Date(now)];
+      const rows =
+        expectedVersion === 0
+          ? await query(
+              `INSERT INTO sufra_content (id, doc, version, updated_at) VALUES ($1, $2::jsonb, 1, $3)
+               ON CONFLICT (id) DO NOTHING RETURNING version`,
+              values,
+            )
+          : await query(
+              `UPDATE sufra_content SET doc = $2::jsonb, updated_at = $3, version = version + 1
+               WHERE id = $1 AND version = $4 RETURNING version`,
+              [...values, expectedVersion],
+            );
       return rows.length === 1;
     },
 

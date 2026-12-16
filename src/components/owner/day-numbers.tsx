@@ -1,7 +1,6 @@
 "use client";
 
 import { DishArt } from "@/components/dishes";
-import { getItem } from "@/domain/menu";
 import type { Restaurant } from "@/domain/restaurant";
 import { dayNumbers } from "@/domain/stats";
 import { useI18n } from "@/i18n/provider";
@@ -35,10 +34,10 @@ export function DayNumbers({ restaurant }: { restaurant: Restaurant }) {
       </dl>
       <h3 className="mt-6 text-lg font-bold">{t.owner.bestSellers}</h3>
       <ol className="mt-1">
-        {bestSellers.map(({ itemId, quantity }) => (
+        {bestSellers.map(({ itemId, name, art, quantity }) => (
           <li key={itemId} className="flex items-center gap-3 border-b border-line py-1.5">
-            <DishArt itemId={itemId} className="size-10 shrink-0" />
-            <span className="flex-1 font-semibold">{pick(getItem(itemId).name)}</span>
+            <DishArt art={art} className="size-10 shrink-0" />
+            <span className="flex-1 font-semibold">{pick(name)}</span>
             <span className="tabular text-ink-soft">{t.owner.sold(quantity)}</span>
           </li>
         ))}

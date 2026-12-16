@@ -1,5 +1,6 @@
-import { applyCommand, type Command, type Restaurant } from "@/domain/restaurant";
-import type { ApiError, Snapshot } from "@/shared/protocol";
+import type { Content } from "@/domain/content";
+import { applyCommand, soldOutItems, type Command, type Restaurant } from "@/domain/restaurant";
+import type { ApiError, FullSnapshot, Snapshot } from "@/shared/protocol";
 import type { DemoApi } from "./api";
 
 export type Connection =
@@ -15,6 +16,10 @@ export type LiveView = {
   id: string | null;
   /** The server's state with this device's unconfirmed commands already applied. */
   restaurant: Restaurant;
+  /** The restaurant's facts and menu as the owner last published them. */
+  content: Content;
+  /** Ids of the dishes that cannot be ordered now. */
+  soldOut: readonly string[];
   /** Ids of orders that the server has not confirmed yet. */
   sending: ReadonlySet<string>;
   connection: Connection;
@@ -37,10 +42,15 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Keeps one screen in step with the server. Commands show at once by running the same domain
  * function the server runs, then the server's answer replaces the guess.
  */
-export function createLiveStore(options: { id: string | null; snapshot: Snapshot; api: DemoApi }) {
+export function createLiveStore(options: {
+  id: string | null;
+  snapshot: FullSnapshot;
+  api: DemoApi;
+}) {
   const { api } = options;
   let id = options.id;
-  let server = options.snapshot;
+  let server: Pick<Snapshot, "version" | "state"> = options.snapshot;
+  let published = options.snapshot.published;
   let pending: readonly Pending[] = [];
   let connection: Connection = "live";
   let problem: ApiError | null = null;
@@ -58,19 +68,25 @@ export function createLiveStore(options: { id: string | null; snapshot: Snapshot
   const clockListeners = new Set<() => void>();
   let clockTimer: ReturnType<typeof setInterval> | undefined;
 
-  const buildView = (): LiveView => ({
-    id,
-    restaurant: pending.reduce((state, { command, at }) => {
-      const outcome = applyCommand(state, command, at);
+  const buildView = (): LiveView => {
+    const { content } = published;
+    const restaurant = pending.reduce((state, { command, at }) => {
+      const outcome = applyCommand(state, command, at, content);
       return outcome.ok ? outcome.state : state;
-    }, server.state),
-    sending: new Set(
-      pending.flatMap(({ command }) => (command.type === "placeOrder" ? [command.orderId] : [])),
-    ),
-    connection,
-    problem,
-    generation,
-  });
+    }, server.state);
+    return {
+      id,
+      restaurant,
+      content,
+      soldOut: soldOutItems(restaurant, content.menu),
+      sending: new Set(
+        pending.flatMap(({ command }) => (command.type === "placeOrder" ? [command.orderId] : [])),
+      ),
+      connection,
+      problem,
+      generation,
+    };
+  };
   let view = buildView();
 
   const emit = () => {
@@ -80,8 +96,14 @@ export function createLiveStore(options: { id: string | null; snapshot: Snapshot
 
   const now = () => Date.now() + clockOffset;
 
+  const known = () => ({ demo: server.version, content: published.version });
+
+  // Answers can arrive out of order; an older one must never undo a newer one. The restaurant and
+  // the content change independently.
   const accept = (snapshot: Snapshot) => {
-    // Answers can arrive out of order; an older one must never undo a newer one.
+    if (snapshot.published && snapshot.published.version > published.version) {
+      published = snapshot.published;
+    }
     if (snapshot.version <= server.version) return;
     server = snapshot;
     clockOffset = snapshot.now - Date.now();
@@ -120,7 +142,7 @@ export function createLiveStore(options: { id: string | null; snapshot: Snapshot
     if (!target) return { code: "offline" };
 
     for (let attempt = 0; ; attempt++) {
-      const reply = await api.send(target, command);
+      const reply = await api.send(target, command, known());
       if (id !== target) return null; // The visitor started over meanwhile.
       if (reply.ok) {
         accept(reply.value);
@@ -141,7 +163,7 @@ export function createLiveStore(options: { id: string | null; snapshot: Snapshot
   /** Resolves to null once the server agrees, or to the reason it did not happen. */
   function dispatch(command: Command): Promise<ApiError | null> {
     const at = now();
-    const guess = applyCommand(view.restaurant, command, at);
+    const guess = applyCommand(view.restaurant, command, at, published.content);
     if (!guess.ok) {
       schedulePoll(0); // Our copy may be behind; catch up before the next try.
       return Promise.resolve(guess.error);
@@ -163,7 +185,7 @@ export function createLiveStore(options: { id: string | null; snapshot: Snapshot
   async function poll() {
     const target = id;
     if (!target) return;
-    const reply = await api.poll(target, server.version);
+    const reply = await api.poll(target, known());
     if (id !== target || !running) return;
     if (!reply.ok && reply.error.code === "demo_not_found") return setConnection("gone");
     if (!reply.ok) {
@@ -173,10 +195,10 @@ export function createLiveStore(options: { id: string | null; snapshot: Snapshot
       return schedulePoll(Math.min(POLL_MS * 2 ** failures, MAX_BACKOFF_MS));
     }
     failures = 0;
-    const before = server;
+    const before = known();
     if (reply.value) accept(reply.value);
     if (connection !== "live") setConnection("live");
-    else if (server !== before) emit();
+    else if (server.version !== before.demo || published.version !== before.content) emit();
     schedulePoll(POLL_MS);
   }
 
@@ -208,8 +230,10 @@ export function createLiveStore(options: { id: string | null; snapshot: Snapshot
     const reply = await api.create(true);
     if (!reply.ok) return reply.error;
     id = reply.value.id;
-    server = reply.value.snapshot;
-    clockOffset = server.now - Date.now();
+    const { snapshot } = reply.value;
+    server = snapshot;
+    published = snapshot.published;
+    clockOffset = snapshot.now - Date.now();
     pending = [];
     failures = 0;
     connection = "live";

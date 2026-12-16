@@ -4,11 +4,14 @@ import type { ApiError, CreatedBody, ErrorBody, Snapshot } from "@/shared/protoc
 export type Failure = { error: ApiError; snapshot?: Snapshot };
 export type Reply<T> = { ok: true; value: T } | ({ ok: false } & Failure);
 
+/** The versions a screen has now. */
+export type Known = { demo: number; content: number };
+
 export interface DemoApi {
   create(startOver: boolean): Promise<Reply<CreatedBody>>;
-  /** `null` means nothing changed since `version`. */
-  poll(id: string, version: number): Promise<Reply<Snapshot | null>>;
-  send(id: string, command: Command): Promise<Reply<Snapshot>>;
+  /** `null` means nothing changed since what the screen already has. */
+  poll(id: string, known: Known): Promise<Reply<Snapshot | null>>;
+  send(id: string, command: Command, known: Known): Promise<Reply<Snapshot>>;
 }
 
 const OFFLINE: Reply<never> = { ok: false, error: { code: "offline" } };
@@ -42,15 +45,16 @@ const required = <T>(reply: Reply<T | null>): Reply<T> =>
 
 /** `table` limits every answer to what that table's guest may see. */
 export function createDemoApi(table?: number): DemoApi {
-  const suffix = table === undefined ? "" : `?table=${table}`;
+  const view = ({ content }: Known) =>
+    `?content=${content}${table === undefined ? "" : `&table=${table}`}`;
   return {
     create: async (startOver) =>
       required(await request<CreatedBody>("/api/demo", post({ startOver }))),
-    poll: (id, version) =>
-      request<Snapshot>(`/api/demo/${id}${suffix}`, {
-        headers: { "If-None-Match": `"${version}"` },
+    poll: (id, known) =>
+      request<Snapshot>(`/api/demo/${id}${view(known)}`, {
+        headers: { "If-None-Match": `"${known.demo}-${known.content}"` },
       }),
-    send: async (id, command) =>
-      required(await request<Snapshot>(`/api/demo/${id}/commands${suffix}`, post(command))),
+    send: async (id, command, known) =>
+      required(await request<Snapshot>(`/api/demo/${id}/commands${view(known)}`, post(command))),
   };
 }

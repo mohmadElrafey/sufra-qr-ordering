@@ -6,12 +6,12 @@ import {
   countItems,
   keepOrderable,
   lineKey,
-  soldOutInCart,
+  lineProblem,
 } from "@/domain/cart";
 import { LIMITS } from "@/domain/limits";
-import { MENU, defaultChoices, getItem } from "@/domain/menu";
+import { defaultChoices } from "@/domain/menu";
 import { totalsFor } from "@/domain/pricing";
-import { line } from "./helpers";
+import { CONTENT, line } from "./helpers";
 
 describe("money", () => {
   it("rounds VAT once, on the total", () => {
@@ -21,13 +21,13 @@ describe("money", () => {
       { unitPrice: 25, quantity: 1 },
       { unitPrice: 25, quantity: 1 },
     ];
-    expect(totalsFor(lines)).toEqual({ subtotal: 75, vat: 11, total: 86 });
-    expect(totalsFor([])).toEqual({ subtotal: 0, vat: 0, total: 0 });
+    expect(totalsFor(lines, 14)).toEqual({ subtotal: 75, vat: 11, total: 86 });
+    expect(totalsFor([], 14)).toEqual({ subtotal: 0, vat: 0, total: 0 });
   });
 
   it("adds paid options to the dish before multiplying", () => {
     const cart = [line("koshari", { choices: ["large", "onions"], quantity: 2 }), line("tea")];
-    expect(cartTotals(cart)).toEqual({ subtotal: 245_00, vat: 34_30, total: 279_30 });
+    expect(cartTotals(cart, CONTENT)).toEqual({ subtotal: 245_00, vat: 34_30, total: 279_30 });
   });
 });
 
@@ -55,18 +55,22 @@ describe("cart", () => {
     expect(changeQuantity(cart, lineKey(line("tea")), -1)).toEqual([]);
   });
 
-  it("reports sold-out items once each", () => {
-    const cart = [line("tea"), line("tea", { note: "strong" }), line("salad")];
-    expect(soldOutInCart(cart, ["tea", "mango"])).toEqual(["tea"]);
+  it("says why a line cannot be sent", () => {
+    const problems = [line("tea"), line("salad"), line("gone"), line("koshari")].map((l) =>
+      lineProblem(l, CONTENT.menu, ["tea", "mango"]),
+    );
+    expect(problems).toEqual(["sold_out", null, "off_menu", "changed"]);
   });
 
   it("drops lines from storage that the menu no longer accepts", () => {
-    expect(keepOrderable([line("gone"), line("koshari"), line("tea")])).toEqual([line("tea")]);
+    expect(keepOrderable([line("gone"), line("koshari"), line("tea")], CONTENT.menu)).toEqual([
+      line("tea"),
+    ]);
   });
 });
 
 it("has a consistent menu: unique ids, both languages, valid defaults", () => {
-  const items = MENU.flatMap((c) => c.items);
+  const items = CONTENT.menu.flatMap((c) => c.items);
   expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
   for (const item of items) {
     const choices = item.options.flatMap((g) => g.choices);
@@ -75,7 +79,7 @@ it("has a consistent menu: unique ids, both languages, valid defaults", () => {
       expect(t.en.length * t.ar.length).toBeGreaterThan(0);
     }
     expect(
-      keepOrderable([line(item.id, { choices: defaultChoices(getItem(item.id)) })]),
+      keepOrderable([line(item.id, { choices: defaultChoices(item) })], CONTENT.menu),
     ).toHaveLength(1);
   }
 });

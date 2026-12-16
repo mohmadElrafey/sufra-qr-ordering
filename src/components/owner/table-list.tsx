@@ -3,15 +3,18 @@
 import { PrintIcon } from "@/components/ui/icons";
 import { Plaque } from "@/components/ui/plaque";
 import { QrCode } from "@/components/ui/qr-code";
-import { TABLES } from "@/domain/limits";
+import { tableNumbers, type Content } from "@/domain/content";
 import { totalsFor } from "@/domain/pricing";
 import { openOrders, type Restaurant } from "@/domain/restaurant";
 import { useI18n } from "@/i18n/provider";
 
-type Props = { restaurant: Restaurant; linkTo: (table: number) => string };
+type Props = { restaurant: Restaurant; content: Content; linkTo: (table: number) => string };
 
-export function TableList({ restaurant, linkTo }: Props) {
+export function TableList({ restaurant, content, linkTo }: Props) {
   const { t } = useI18n();
+  // A table that was removed while guests still sit there stays in the list until they have paid.
+  const occupied = restaurant.orders.filter((o) => o.settledAt === null).map((o) => o.table);
+  const tables = [...new Set([...tableNumbers(content), ...occupied])].sort((a, b) => a - b);
   return (
     <section aria-labelledby="tables">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -31,20 +34,34 @@ export function TableList({ restaurant, linkTo }: Props) {
         </button>
       </div>
       <ul className="mt-3 grid border-t-2 border-ink sm:grid-cols-2 sm:gap-x-8 xl:grid-cols-3">
-        {TABLES.map((table) => (
-          <TableRow key={table} table={table} restaurant={restaurant} link={linkTo(table)} />
+        {tables.map((table) => (
+          <TableRow
+            key={table}
+            table={table}
+            restaurant={restaurant}
+            vatPercent={content.vatPercent}
+            link={linkTo(table)}
+          />
         ))}
       </ul>
     </section>
   );
 }
 
-function TableRow(props: { table: number; restaurant: Restaurant; link: string }) {
-  const { table, restaurant, link } = props;
+function TableRow(props: {
+  table: number;
+  restaurant: Restaurant;
+  vatPercent: number;
+  link: string;
+}) {
+  const { table, restaurant, vatPercent, link } = props;
   const { t, format } = useI18n();
   const orders = openOrders(restaurant, table);
   const call = restaurant.calls.find((c) => c.table === table);
-  const total = totalsFor(orders.flatMap((o) => o.lines)).total;
+  const total = totalsFor(
+    orders.flatMap((o) => o.lines),
+    vatPercent,
+  ).total;
 
   return (
     <li className="flex items-center gap-3 border-b border-line py-3">
