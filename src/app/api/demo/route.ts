@@ -1,0 +1,41 @@
+import { createDemo } from "@/server/demos";
+import {
+  readJson,
+  sendError,
+  sendJson,
+  sendStorageError,
+  toSnapshot,
+  visitorKey,
+} from "@/server/http";
+import { rememberDemoId, rememberedDemoId, requestLocale } from "@/server/session";
+import { getStore } from "@/server/store";
+import type { CreatedBody } from "@/shared/protocol";
+
+/** Gives the browser its demo back, or a new one if it has none or asks to start over. */
+export async function POST(request: Request) {
+  const now = Date.now();
+  const body = await readJson(request);
+  const startOver =
+    typeof body === "object" && body !== null && "startOver" in body && body.startOver === true;
+
+  try {
+    const store = getStore();
+    const knownId = startOver ? null : await rememberedDemoId();
+    const known = knownId && (await store.read(knownId, now));
+    if (knownId && known) {
+      return sendJson<CreatedBody>({ id: knownId, snapshot: toSnapshot(known, now) });
+    }
+
+    const created = await createDemo(
+      store,
+      visitorKey(request.headers),
+      await requestLocale(),
+      now,
+    );
+    if (!created) return sendError({ code: "too_many_demos" });
+    await rememberDemoId(created.id);
+    return sendJson<CreatedBody>({ id: created.id, snapshot: toSnapshot(created.demo, now) });
+  } catch (error) {
+    return sendStorageError(error);
+  }
+}
