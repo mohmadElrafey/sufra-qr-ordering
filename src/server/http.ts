@@ -71,9 +71,22 @@ export async function readJson(request: Request, maxBytes = COMMAND_BYTES): Prom
   if (Number(request.headers.get("content-length") ?? 0) > maxBytes) return undefined;
   if (!request.headers.get("content-type")?.startsWith("application/json")) return undefined;
   try {
-    const body = await request.text();
-    return body.length > maxBytes ? undefined : JSON.parse(body);
+    const body = await readText(request, maxBytes);
+    return body === null ? undefined : JSON.parse(body);
   } catch {
     return undefined;
   }
+}
+
+/** Null as soon as the body passes the limit. The length a client announces may be missing. */
+async function readText(request: Request, maxBytes: number): Promise<string | null> {
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  for await (const part of request.body ?? []) {
+    bytes += part.byteLength;
+    if (bytes > maxBytes) return null;
+    text += decoder.decode(part, { stream: true });
+  }
+  return text + decoder.decode();
 }

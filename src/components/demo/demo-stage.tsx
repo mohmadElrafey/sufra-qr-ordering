@@ -1,6 +1,7 @@
 "use client";
 
 import { useLive } from "@/client/live-context";
+import { useMediaQuery } from "@/client/use-browser";
 import { GuestApp } from "@/components/guest/guest-app";
 import { KitchenBoard } from "@/components/kitchen/kitchen-board";
 import { ForwardIcon } from "@/components/ui/icons";
@@ -19,6 +20,8 @@ export function DemoStage() {
   const { generation, restaurant, content } = useLive();
   const table = restaurant.visitorTable;
   const { side, unseen, notice, show } = useSideSignals();
+  // Matches the `md` breakpoint below. Drawing a code that a phone never shows would slow it down.
+  const hasRoomForCard = useMediaQuery("(min-width: 48rem)");
   const firstCart =
     openOrders(restaurant, table).length === 0 ? sampleCart(restaurant, content.menu) : undefined;
 
@@ -33,7 +36,7 @@ export function DemoStage() {
           className={`oilcloth min-h-0 w-full items-center justify-center gap-5 sm:p-5 min-[75rem]:flex min-[75rem]:w-auto min-[85rem]:gap-7 min-[85rem]:px-7 ${side === "guest" ? "flex" : "hidden"}`}
         >
           <div className="hidden md:block max-[75rem]:[@media(max-height:40rem)]:hidden">
-            <TentCard />
+            {hasRoomForCard && <TentCard />}
           </div>
           <Phone>
             <GuestApp table={table} initialCart={firstCart} />

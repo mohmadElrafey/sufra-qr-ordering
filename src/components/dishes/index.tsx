@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { memo, type ComponentType } from "react";
 import type { Art } from "@/domain/art";
 import * as Cold from "./grill-sweets-drinks";
 import { Plate } from "./parts";
@@ -38,12 +38,17 @@ const DRAWINGS: Record<Art, ComponentType> = {
   tea: Cold.Tea,
 };
 
-/** Decorative: the dish name always stands next to it. */
-export function DishArt({ art, className }: { art: Art; className?: string }) {
+type Props = { art: Art; className?: string };
+
+/**
+ * Decorative: the dish name always stands next to it. The drawings are most of the page's elements,
+ * and memo keeps them out of the render that follows every order.
+ */
+export const DishArt = memo(function DishArt({ art, className }: Props) {
   const Drawing = DRAWINGS[art];
   return (
     <svg viewBox="0 0 100 100" className={className} aria-hidden="true" focusable="false">
       <Drawing />
     </svg>
   );
-}
+});

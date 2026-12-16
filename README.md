@@ -43,7 +43,7 @@ src/i18n        Both dictionaries. Arabic is typed against English, so a missing
 
 **Nothing an owner can save breaks the site.** One zod schema guards the form, every write and every read. A stored document that no longer fits is logged and the original menu from the source code is used, as it is when nothing was ever saved or the database cannot be reached. Saves are compare-and-swap, so a second window with an old copy gets a conflict, not a silent overwrite. Seeded orders adapt to the menu there is, down to a single dish.
 
-Also: the first response already contains a seeded restaurant, and the stored copy is created afterwards by the browser. The first paint is never empty, and crawlers and link previews do not create data.
+Also: the first response already contains a seeded restaurant, and the stored copy is created afterwards by the browser. The first paint is never empty, and crawlers and link previews do not create data. Other sites cannot do it through their visitors either: the request must carry this site's `Origin`.
 
 ## Run it
 

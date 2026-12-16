@@ -8,12 +8,15 @@ import {
   toFullSnapshot,
   visitorKey,
 } from "@/server/http";
+import { isSameOrigin } from "@/server/same-origin";
 import { rememberDemoId, rememberedDemoId, requestLocale } from "@/server/session";
 import { getStore } from "@/server/store";
 import type { CreatedBody } from "@/shared/protocol";
 
 /** Gives the browser its demo back, or a new one if it has none or asks to start over. */
 export async function POST(request: Request) {
+  // Another site could otherwise replace its visitors' demos, or use them to push everyone's out.
+  if (!isSameOrigin(request.headers)) return sendError({ code: "bad_request" });
   const now = Date.now();
   const body = await readJson(request);
   const startOver =

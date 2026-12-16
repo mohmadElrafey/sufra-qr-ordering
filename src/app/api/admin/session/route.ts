@@ -1,6 +1,7 @@
 import { endSession, refuse, startSession } from "@/server/admin";
-import { isSameOrigin, readAdminConfig } from "@/server/admin-session";
+import { readAdminConfig } from "@/server/admin-session";
 import { readJson, sendJson, visitorKey } from "@/server/http";
+import { isSameOrigin } from "@/server/same-origin";
 import { trySignIn } from "@/server/sign-in";
 import { getStore } from "@/server/store";
 import { signInSchema } from "@/shared/admin-protocol";

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   createToken,
-  isSameOrigin,
   passwordMatches,
   readAdminConfig,
   SESSION_MS,
   tokenIsValid,
 } from "@/server/admin-session";
+import { isSameOrigin } from "@/server/same-origin";
 import { trySignIn } from "@/server/sign-in";
 import { createMemoryStore } from "@/server/store/memory";
 import { NOW } from "./helpers";

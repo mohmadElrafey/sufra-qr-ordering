@@ -1,15 +1,22 @@
-import { addLine, type Cart } from "@/domain/cart";
-import * as z from "zod/mini";
+import { addLine, type Cart, type CartLine } from "@/domain/cart";
+import type { Text } from "@/domain/text";
 
-const savedCart = z.array(
-  z.object({
-    itemId: z.string(),
-    quantity: z.int().check(z.positive()),
-    choices: z.array(z.string()),
-    note: z.string(),
-    name: z.optional(z.object({ en: z.string(), ar: z.string() })),
-  }),
-);
+const isString = (value: unknown) => typeof value === "string";
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+const isText = (value: unknown): value is Text =>
+  isObject(value) && isString(value.en) && isString(value.ar);
+
+/** Written out by hand: a schema library would be a tenth of everything a guest's phone downloads. */
+const isCartLine = (value: unknown): value is CartLine =>
+  isObject(value) &&
+  isString(value.itemId) &&
+  Number.isSafeInteger(value.quantity) &&
+  Number(value.quantity) > 0 &&
+  Array.isArray(value.choices) &&
+  value.choices.every(isString) &&
+  isString(value.note) &&
+  (value.name === undefined || isText(value.name));
 
 /** The cart belongs to the device until it is sent; it survives a reload through localStorage. */
 export function createCartStore(initial: Cart) {
@@ -31,8 +38,9 @@ export function createCartStore(initial: Cart) {
   // Dishes that left the menu stay in the cart, where the guest is told about them.
   const load = (from: string): Cart | null => {
     try {
-      const parsed = savedCart.safeParse(JSON.parse(localStorage.getItem(from) ?? "null"));
-      return parsed.success ? parsed.data.reduce<Cart>(addLine, []) : null;
+      const saved: unknown = JSON.parse(localStorage.getItem(from) ?? "null");
+      const isCart = Array.isArray(saved) && saved.every(isCartLine);
+      return isCart ? saved.reduce<Cart>(addLine, []) : null;
     } catch {
       return null;
     }

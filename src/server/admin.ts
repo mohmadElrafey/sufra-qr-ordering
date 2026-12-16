@@ -4,13 +4,13 @@ import { NextResponse } from "next/server";
 import type { AdminError, AdminErrorBody, SavedContent } from "@/shared/admin-protocol";
 import {
   createToken,
-  isSameOrigin,
   readAdminConfig,
   SESSION_MS,
   tokenIsValid,
   type AdminConfig,
 } from "./admin-session";
 import { NO_STORE } from "./http";
+import { isSameOrigin } from "./same-origin";
 
 const COOKIE = "sufra_admin";
 const COOKIE_OPTIONS = {
