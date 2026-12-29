@@ -66,6 +66,15 @@ export const en = {
     reload: "Load it again",
   },
   qr: (n: number) => `QR code for table ${n}`,
+  phone: {
+    title: "Use your own phone",
+    body: "Scan to open your table on your phone. This code is yours alone, and your orders show on both screens.",
+    qr: "Your own QR code. It opens your table on a phone.",
+    preparing: "Preparing your code",
+    expiredTitle: "This code no longer works",
+    expiredBody:
+      "A code lasts one day. Load the page on the other screen again and scan the new code, or just open the menu here.",
+  },
   staff: {
     title: "Staff sign-in",
     body: "The kitchen screen and the owner's view are for the restaurant's team.",

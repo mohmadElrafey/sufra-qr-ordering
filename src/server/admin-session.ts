@@ -9,7 +9,7 @@ export type Scope = "admin" | "kitchen";
 export type AdminConfig = { password: string; secret: string; scope: Scope };
 
 const PASSWORD_LENGTH = 12;
-const SECRET_LENGTH = 32;
+export const SECRET_LENGTH = 32;
 export const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Null unless both values are set and long enough. The dashboard is then closed. */

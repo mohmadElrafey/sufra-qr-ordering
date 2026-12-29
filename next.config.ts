@@ -15,6 +15,10 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    // The kitchen's first address, for anyone who saved it.
+    return [{ source: "/k", destination: "/kitchen", permanent: false }];
+  },
   async headers() {
     return [
       {

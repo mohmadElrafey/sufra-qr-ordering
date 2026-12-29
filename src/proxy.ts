@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { GUEST_COOKIE, GUEST_COOKIE_SECONDS, GUEST_HEADER } from "@/shared/guest";
+import { GUEST_COOKIE, GUEST_HEADER, guestCookieOptions } from "@/shared/guest";
 import { guestIdSchema } from "@/shared/protocol";
 
 const newGuestId = () =>
@@ -39,18 +39,11 @@ export function proxy(request: NextRequest) {
   requestHeaders.set(GUEST_HEADER, guest);
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", policy);
-  if (!known.success) {
-    response.cookies.set(GUEST_COOKIE, guest, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: !isDev,
-      maxAge: GUEST_COOKIE_SECONDS,
-      path: "/",
-    });
-  }
+  if (!known.success) response.cookies.set(GUEST_COOKIE, guest, guestCookieOptions(!isDev));
   return response;
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|.*\\.(?:svg|png|ico|txt)$).*)"],
+  // `join/` hands out a guest id itself, so this must not hand out another one in the same answer.
+  matcher: ["/((?!api|join/|_next/static|_next/image|.*\\.(?:svg|png|ico|txt)$).*)"],
 };

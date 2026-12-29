@@ -30,7 +30,7 @@ export function OwnerView() {
             </h1>
             <div className="ms-auto flex items-center">
               <Link
-                href="/k"
+                href="/kitchen"
                 prefetch={false}
                 className="flex min-h-11 items-center gap-2 rounded-lg px-2 font-semibold hover:bg-enamel-shade"
               >

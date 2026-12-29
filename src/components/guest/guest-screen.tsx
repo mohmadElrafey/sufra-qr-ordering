@@ -5,9 +5,11 @@ import { ConnectionBanner } from "@/components/ui/connection-banner";
 import { LanguageSwitch } from "@/components/ui/language-switch";
 import { isTable } from "@/domain/restaurant";
 import { dictionaryFor } from "@/i18n";
+import { createGuestToken } from "@/server/guest-link";
 import { loadRestaurant } from "@/server/pages";
 import { pageGuest, requestLocale } from "@/server/session";
 import { GuestApp } from "./guest-app";
+import { PhoneCode } from "./phone-code";
 
 /** A table for a visitor who did not scan one: always the same for the same guest. */
 export function tableFor(guest: string, tables: number): number {
@@ -28,6 +30,7 @@ export async function GuestScreen({ table: scanned }: { table?: number }) {
   if (!isTable(snapshot.state, content, table)) notFound();
   const { app } = dictionaryFor(await requestLocale());
   const scannedOnPhone = scanned !== undefined;
+  const ownCode = scannedOnPhone ? null : createGuestToken(guest, snapshot.now);
 
   return (
     <LiveProvider side="guest" snapshot={snapshot}>
@@ -42,7 +45,7 @@ export async function GuestScreen({ table: scanned }: { table?: number }) {
             </h1>
             <div className="ms-auto flex items-center">
               <Link
-                href="/k"
+                href="/kitchen"
                 prefetch={false}
                 className="flex min-h-11 items-center rounded-lg px-2 font-semibold hover:bg-enamel-shade"
               >
@@ -57,17 +60,20 @@ export async function GuestScreen({ table: scanned }: { table?: number }) {
           className={
             scannedOnPhone
               ? "mx-auto min-h-0 w-full max-w-[32rem] flex-1"
-              : "flex min-h-0 flex-1 items-center justify-center sm:p-5"
+              : "flex min-h-0 flex-1 items-center justify-center gap-10 sm:p-5"
           }
         >
           {scannedOnPhone ? (
             <GuestApp guestId={guest} table={table} standalone />
           ) : (
-            <div className="h-full w-full sm:max-h-[54rem] sm:w-[25rem] sm:rounded-[2.75rem] sm:bg-ink sm:p-2.5 sm:shadow-phone">
-              <div className="h-full overflow-hidden sm:rounded-[2.2rem]">
-                <GuestApp guestId={guest} table={table} />
+            <>
+              <div className="h-full w-full sm:max-h-[54rem] sm:w-[25rem] sm:rounded-[2.75rem] sm:bg-ink sm:p-2.5 sm:shadow-phone">
+                <div className="h-full overflow-hidden sm:rounded-[2.2rem]">
+                  <GuestApp guestId={guest} table={table} />
+                </div>
               </div>
-            </div>
+              {ownCode && <PhoneCode token={ownCode} />}
+            </>
           )}
         </main>
       </div>

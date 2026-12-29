@@ -12,9 +12,9 @@ In a small restaurant, orders are taken on paper, get misheard, and guests wait 
 
 | Address | Who | What |
 | --- | --- | --- |
-| `/` | Visitor | The guest's screen, at a table picked for this visitor. They see their own orders and nobody else's. |
+| `/` | Visitor | The guest's screen, at a table picked for this visitor. They see their own orders and nobody else's. Beside it is a QR code of their own that opens the same table on their phone. |
 | `/t/<table>` | Guest | Where a table's QR code leads: menu, options and notes, cart, several rounds, live status, call a waiter, ask for the bill, running bill with VAT |
-| `/k` | Kitchen staff | Behind the staff sign-in. Every guest's tickets by status with waiting time and late warning, ticking items, undo, sold-out switches, optional sound |
+| `/kitchen` | Kitchen staff | Behind the staff sign-in. Every guest's tickets by status with waiting time and late warning, ticking items, undo, sold-out switches, optional sound |
 | `/m` | Owner | Behind the staff sign-in. Today's numbers from the real orders, open tables, QR cards to print (four to an A4 page) |
 | `/admin` | Site owner | Sign-in with one password, then the content of the whole site: restaurant name, menu, options, prices, tables, VAT and the late-ticket times |
 
@@ -38,6 +38,8 @@ src/i18n        Both dictionaries. Arabic is typed against English, so a missing
 **Polling instead of WebSocket or SSE.** Vercel functions do not hold connections open cheaply, and pushing between instances would need another service. Each visible screen asks every 1.7 seconds with the versions it has of the restaurant and of the menu (`If-None-Match`) and normally gets an empty 304 that costs one query with two primary-key lookups. Polling stops in hidden tabs and backs off on errors. The price is up to about two seconds of delay *between devices* (never on the device that acts) and steady small traffic. For a restaurant with many screens open all day I would move to a managed push channel; only `live-store.ts` and one route would change.
 
 **Guests and staff are different people to the server.** Every browser gets a guest id in an HttpOnly cookie on its first page. An order or a call carries that id, and the server accepts one only when it matches the cookie. What a guest's screen receives is cut down on the server to that guest's own orders and calls, so another guest's order is never in the response, not even for someone at the same table. Moving a ticket, undoing, ticking a line, the sold-out switches and closing a call need a staff session, and so do the kitchen and the owner's pages: without one they render the sign-in form and no order data at all. The rule lives in one route, `api/restaurant/commands`, and in `viewForGuest`.
+
+**The code on the home page is the visitor's own.** It holds a link that makes a phone the same guest as the screen it was scanned from, so both show the same orders. The link holds the guest's id and an expiry of one day, encrypted and authenticated with AES-256-GCM. So it shows nothing to someone who sees it, cannot be made for somebody else, and is worth nothing after its day. A link followed from another site is refused, so nobody can be made a guest of somebody else's choosing by a page they visit.
 
 **The restaurant is one versioned JSON document per service day.** Writes are compare-and-swap: read, decide, update only if the version is unchanged, otherwise decide again. No locks are held, and it behaves the same with many serverless instances and a connection pooler. The first request of a day opens it; 24 hours later the next request opens a new, empty one. This suits a demo that is capped at 150 orders a day. A real restaurant needs orders as rows, for history and reporting across days. The storage interface has an in-memory and a Postgres driver, and one contract suite runs against both, using PGlite for real Postgres behaviour.
 
@@ -63,10 +65,10 @@ To scan the code with a real phone during development, start with `DEV_ORIGIN=<y
 | `DATABASE_URL` | Postgres connection string, required in production. Use the pooled one on serverless. Tables are created on first use and start with `sufra_`. |
 | `ALLOW_MEMORY_STORE` | `1` allows production without a database, for a single process only. |
 | `ADMIN_PASSWORD` | Password of `/admin`, at least 12 characters. |
-| `KITCHEN_PASSWORD` | Password of the kitchen and the owner's view (`/k`, `/m`), at least 12 characters. Optional: while it is empty, `ADMIN_PASSWORD` opens them too. |
-| `SESSION_SECRET` | Signs the sessions, at least 32 random characters (`openssl rand -hex 32`). |
+| `KITCHEN_PASSWORD` | Password of the kitchen and the owner's view (`/kitchen`, `/m`), at least 12 characters. Optional: while it is empty, `ADMIN_PASSWORD` opens them too. |
+| `SESSION_SECRET` | Signs the sessions and the visitors' own QR codes, at least 32 random characters (`openssl rand -hex 32`). Without it the home page shows no code. |
 
-`/admin`, `/k` and `/m` stay closed until a password and the secret are set. Changing either one signs everybody out. A staff session does not open `/admin`, even when both use the same password. The session is a signed, HttpOnly, SameSite=Strict cookie for 7 days; every write checks it and the `Origin` header on the server. Sign-in allows 8 attempts per address and 60 in total in 10 minutes. The page is not linked from the site and is not indexed.
+`/admin`, `/kitchen` and `/m` stay closed until a password and the secret are set. Changing either one signs everybody out. A staff session does not open `/admin`, even when both use the same password. The session is a signed, HttpOnly, SameSite=Strict cookie for 7 days; every write checks it and the `Origin` header on the server. Sign-in allows 8 attempts per address and 60 in total in 10 minutes. The page is not linked from the site and is not indexed.
 
 Without a database or `ALLOW_MEMORY_STORE`, a production server says so in its log and on the page. `vercel.json` places functions in Frankfurt; keep the database in the same region.
 
