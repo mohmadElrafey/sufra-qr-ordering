@@ -3,6 +3,8 @@ export const LIMITS = {
   ordersPerDay: 150,
   /** Unpaid orders one guest can have at a time. */
   openOrdersPerGuest: 6,
+  /** Calls waiting for the staff at one time, across all guests. */
+  openCalls: 40,
   linesPerOrder: 15,
   quantityPerLine: 10,
   itemsPerOrder: 30,

@@ -159,6 +159,16 @@ describe("calls and the bill", () => {
     expect(state.calls.map((c) => c.id)).toEqual(["w1", "w3"]);
   });
 
+  it("stops taking calls when too many are waiting, however many guests there seem to be", () => {
+    const callers = Array.from({ length: LIMITS.openCalls }, (_, i) =>
+      call(`w${i}`, "waiter", i.toString(16).padStart(32, "0")),
+    );
+    const full = run(emptyRestaurant(), ...callers);
+    expect(errorOf(full, call("one-more", "waiter"))).toBe("too_many_calls");
+    const answered = run(full, { type: "closeCall", callId: "w0" });
+    expect(errorOf(answered, call("one-more", "waiter"))).toBeNull();
+  });
+
   it("lets a guest take back their own call for a waiter, and nobody else's", () => {
     const state = run(emptyRestaurant(), call("w1", "waiter"), call("w2", "waiter", OTHER));
     const cancelled = run(state, { type: "cancelCall", callId: "w1", guest: ME });

@@ -82,6 +82,7 @@ export type DomainError =
         | "cannot_undo"
         | "unknown_item"
         | "nothing_to_pay"
+        | "too_many_calls"
         | "orders_still_open";
     };
 
@@ -274,6 +275,8 @@ function callStaff(
     return done(state);
   }
   if (kind === "bill" && openOrders(state, guest).length === 0) return fail("nothing_to_pay");
+  // A guest is only a cookie, so the number of guests is no bound on the number of calls.
+  if (state.calls.length >= LIMITS.openCalls) return fail("too_many_calls");
   return done({ ...state, calls: [...state.calls, { id: callId, guest, table, kind, at: now }] });
 }
 

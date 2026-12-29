@@ -75,4 +75,4 @@ Without a database or `ALLOW_MEMORY_STORE`, a production server says so in its l
 - The restaurant and its original menu are invented. The board starts empty; every ticket on it was sent by a visitor.
 - A guest is a browser, not an account: clearing cookies starts a new guest, and the old orders stay with the kitchen. The staff share one password. A real product would give each staff member a login and each table a signed link.
 - "Paid" settles that guest's bill; no payment is taken.
-- Limits: one service day of 24 hours, 150 orders a day, 6 unpaid orders per guest, 12 new orders per address in an hour, 30 guest actions per address in 10 minutes, 30 items per order, 120 dishes in 15 sections.
+- Limits: one service day of 24 hours, 150 orders a day, 6 unpaid orders per guest, 40 calls waiting at a time, 12 new orders per address in an hour, 30 guest actions per address in 10 minutes, 30 items per order, 120 dishes in 15 sections.

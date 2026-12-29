@@ -24,6 +24,7 @@ const errors: Record<Exclude<ApiError["code"], "sold_out">, string> = {
   cannot_undo: "Nothing left to undo.",
   unknown_item: "That item is not on the menu.",
   nothing_to_pay: "There is nothing to pay yet.",
+  too_many_calls: "The staff have many calls waiting. Please try again in a moment.",
   orders_still_open: "Serve this table's open tickets before closing the bill.",
   bad_request: "The server did not understand that. Please try again.",
   signed_out: "This screen is no longer connected. Load the page again.",
