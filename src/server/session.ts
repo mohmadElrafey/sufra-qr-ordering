@@ -1,29 +1,29 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
-import { LIMITS } from "@/domain/limits";
 import type { Locale } from "@/domain/text";
 import { LOCALE_COOKIE, pickLocale } from "@/i18n/locale";
-import { demoIdSchema } from "@/shared/protocol";
-
-const DEMO_COOKIE = "sufra_demo";
+import { GUEST_COOKIE, GUEST_HEADER } from "@/shared/guest";
+import { guestIdSchema } from "@/shared/protocol";
 
 export async function requestLocale(): Promise<Locale> {
   const [jar, head] = await Promise.all([cookies(), headers()]);
   return pickLocale(jar.get(LOCALE_COOKIE)?.value, head.get("accept-language"));
 }
 
-/** The demo this browser was given before, if any. */
-export async function rememberedDemoId(): Promise<string | null> {
-  const parsed = demoIdSchema.safeParse((await cookies()).get(DEMO_COOKIE)?.value);
+const asGuestId = (value: string | null | undefined): string | null => {
+  const parsed = guestIdSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
+};
+
+/**
+ * Who is asking, for a page. The proxy puts the id on the request, also on a first visit, when the
+ * cookie is only on its way to the browser. It overwrites the header, so a visitor cannot send their own.
+ */
+export async function pageGuest(): Promise<string | null> {
+  return asGuestId((await headers()).get(GUEST_HEADER));
 }
 
-export async function rememberDemoId(id: string): Promise<void> {
-  (await cookies()).set(DEMO_COOKIE, id, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    maxAge: LIMITS.demoLifetimeMs / 1000,
-    path: "/",
-  });
+/** Who is asking, for an API request: the proxy does not run there, so only the cookie counts. */
+export async function requestGuest(): Promise<string | null> {
+  return asGuestId((await cookies()).get(GUEST_COOKIE)?.value);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pickLocale } from "@/i18n/locale";
-import { commandSchema, demoIdSchema } from "@/shared/protocol";
-import { line, place } from "./helpers";
+import { commandSchema, guestIdSchema } from "@/shared/protocol";
+import { call, line, ME, place } from "./helpers";
 
 describe("choosing the language", () => {
   it.each([
@@ -32,12 +32,21 @@ describe("commands from the network", () => {
     ["too many lines", place("a", 7, Array(500).fill(line("tea")))],
     ["a quantity as text", { ...place("a"), lines: [{ ...line("tea"), quantity: "1" }] }],
     ["an unknown status", { type: "moveOrder", moveId: "m", orderId: "a", to: "free" }],
+    ["an order in nobody's name", { ...place("a"), guest: undefined }],
+    ["a call in a made-up name", { ...call("c", "waiter"), guest: "table-7" }],
+    ["joining a table, which no longer exists", { type: "joinTable", table: 7 }],
   ])("rejects %s", (_, body) => {
     expect(commandSchema.safeParse(body).success).toBe(false);
   });
 
-  it("accepts only well-formed demo ids", () => {
-    expect(demoIdSchema.safeParse("../../etc/passwd").success).toBe(false);
-    expect(demoIdSchema.safeParse("A".repeat(22)).success).toBe(true);
+  it("accepts a guest taking back their call", () => {
+    const command = { type: "cancelCall", callId: "c", guest: ME };
+    expect(commandSchema.parse(command)).toEqual(command);
+  });
+
+  it("accepts only well-formed guest ids", () => {
+    expect(guestIdSchema.safeParse("../../etc/passwd").success).toBe(false);
+    expect(guestIdSchema.safeParse("A".repeat(32)).success).toBe(false);
+    expect(guestIdSchema.safeParse(ME).success).toBe(true);
   });
 });

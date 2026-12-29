@@ -31,7 +31,7 @@ export const adminAr: AdminDictionary = {
     dishes: "أصناف القائمة",
     soldOut: "نافد من بداية اليوم",
     hidden: "أصناف مخفية",
-    demos: "تجارب الزوار المفتوحة الآن",
+    ordersToday: "طلبات اليوم",
     savedAt: "آخر تعديل",
     never: "لا يوجد، هذا هو المحتوى الأصلي",
   },

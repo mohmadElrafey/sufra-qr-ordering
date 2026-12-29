@@ -1,4 +1,4 @@
-import { upgradeRestaurant, type OldRestaurant } from "@/domain/upgrade";
+import type { Restaurant } from "@/domain/restaurant";
 import { windowEnd } from "./memory";
 import type { Store, StoreLimits } from "./types";
 
@@ -71,11 +71,11 @@ export function createPostgresStore(client: SqlClient, limits: StoreLimits): Sto
     },
 
     async read(id, now) {
-      const [row] = await query<{ state: OldRestaurant; version: number }>(
+      const [row] = await query<{ state: Restaurant; version: number }>(
         "SELECT state, version FROM sufra_demos WHERE id = $1 AND expires_at > $2",
         [id, new Date(now)],
       );
-      return row ? { state: upgradeRestaurant(row.state), version: row.version } : null;
+      return row ?? null;
     },
 
     async readVersions(id, now) {

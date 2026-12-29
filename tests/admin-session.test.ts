@@ -3,6 +3,7 @@ import {
   createToken,
   passwordMatches,
   readAdminConfig,
+  readKitchenConfig,
   SESSION_MS,
   tokenIsValid,
 } from "@/server/admin-session";
@@ -11,11 +12,35 @@ import { trySignIn } from "@/server/sign-in";
 import { createMemoryStore } from "@/server/store/memory";
 import { NOW } from "./helpers";
 
-const config = { password: "correct horse battery", secret: "s".repeat(32) };
+const config = {
+  password: "correct horse battery",
+  secret: "s".repeat(32),
+  scope: "admin",
+} as const;
 
 describe("configuration", () => {
   it("is missing unless both values are long enough", () => {
     const { password, secret } = config;
+    const staff = "the kitchen's own";
+    expect(readKitchenConfig({ ADMIN_PASSWORD: password, SESSION_SECRET: secret })).toEqual({
+      ...config,
+      scope: "kitchen",
+    });
+    expect(
+      readKitchenConfig({
+        KITCHEN_PASSWORD: staff,
+        ADMIN_PASSWORD: password,
+        SESSION_SECRET: secret,
+      }),
+    ).toEqual({ password: staff, secret, scope: "kitchen" });
+    expect(readKitchenConfig({ KITCHEN_PASSWORD: staff })).toBeNull();
+    expect(
+      readKitchenConfig({
+        KITCHEN_PASSWORD: "short",
+        ADMIN_PASSWORD: password,
+        SESSION_SECRET: secret,
+      }),
+    ).toBeNull();
     const read = (ADMIN_PASSWORD?: string, SESSION_SECRET?: string) =>
       readAdminConfig({ ADMIN_PASSWORD, SESSION_SECRET });
     expect(read(password, secret)).toEqual(config);
@@ -50,6 +75,13 @@ describe("session", () => {
     ]) {
       expect(tokenIsValid(config, bad, NOW)).toBe(false);
     }
+  });
+
+  it("of the staff does not open the dashboard, even with the same password", () => {
+    const kitchen = { ...config, scope: "kitchen" } as const;
+    expect(tokenIsValid(kitchen, createToken(kitchen, NOW), NOW)).toBe(true);
+    expect(tokenIsValid(config, createToken(kitchen, NOW), NOW)).toBe(false);
+    expect(tokenIsValid(kitchen, token, NOW)).toBe(false);
   });
 
   it("ends when the password or the secret changes", () => {

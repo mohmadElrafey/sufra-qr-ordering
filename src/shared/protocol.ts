@@ -16,8 +16,8 @@ export type ApiError =
   | {
       code:
         | "bad_request"
-        | "demo_not_found"
-        | "too_many_demos"
+        | "signed_out"
+        | "too_many_requests"
         | "storage_unavailable"
         | "storage_missing"
         | "busy"
@@ -25,9 +25,9 @@ export type ApiError =
     };
 
 export type ErrorBody = { error: ApiError; snapshot?: Snapshot };
-export type CreatedBody = { id: string; snapshot: FullSnapshot };
 
-export const demoIdSchema = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
+/** 128 random bits in hex: whoever holds it is that guest, so it must not be guessable. */
+export const guestIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
 const key = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 const table = z.int().min(1).max(99);
 
@@ -36,6 +36,7 @@ export const commandSchema: z.ZodType<Command> = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("placeOrder"),
     orderId: key,
+    guest: guestIdSchema,
     table,
     lines: z
       .array(
@@ -62,18 +63,23 @@ export const commandSchema: z.ZodType<Command> = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("callStaff"),
     callId: key,
+    guest: guestIdSchema,
     table,
     kind: z.enum(["waiter", "bill"]),
   }),
+  z.object({ type: z.literal("cancelCall"), callId: key, guest: guestIdSchema }),
   z.object({ type: z.literal("closeCall"), callId: key }),
-  z.object({ type: z.literal("joinTable"), table }),
 ]);
 
 export const tableParamSchema = z.coerce.number().int().min(1).max(99);
 
-/** The query of every demo request: whose view it is, and which content the client already has. */
+/** A guest's screen gets that guest's orders; a staff screen gets the whole restaurant. */
+export const SIDES = ["guest", "staff"] as const;
+export type Side = (typeof SIDES)[number];
+
+/** The query of every request: which side is asking, and which content it already has. */
 export const viewSchema = z.object({
-  table: tableParamSchema.optional(),
+  side: z.enum(SIDES),
   content: z.coerce.number().int().min(0).optional(),
 });
 export type View = z.infer<typeof viewSchema>;

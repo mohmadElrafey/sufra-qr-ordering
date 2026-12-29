@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { sampleCart, seedRestaurant } from "@/domain/seed";
-import { keepOrderable } from "@/domain/cart";
 import { dayNumbers } from "@/domain/stats";
 import { formatElapsed, ticketsIn, urgency, waitingMs } from "@/domain/tickets";
 import type { Order } from "@/domain/orders";
-import { CONTENT, emptyRestaurant, errorOf, line, MINUTE, move, NOW, place, run } from "./helpers";
+import { CONTENT, emptyRestaurant, line, MINUTE, move, NOW, place, run } from "./helpers";
 
 const firstOrder = (state: { orders: readonly Order[] }): Order => {
   const order = state.orders[0];
@@ -71,36 +69,5 @@ describe("today's numbers", () => {
         { itemId: "mango", quantity: 2 },
       ],
     });
-  });
-});
-
-describe("seeded lunch service", () => {
-  const state = seedRestaurant(NOW, "en", CONTENT);
-
-  it("has work on every rail, one late ticket and a free table for the visitor", () => {
-    for (const status of ["new", "preparing", "ready", "served"] as const) {
-      expect(ticketsIn(state.orders, status).length).toBeGreaterThan(0);
-    }
-    const late = state.orders.filter((o) => urgency(o, NOW, CONTENT.waits) === "late");
-    expect(late).toHaveLength(1);
-    expect(state.orders.some((o) => o.table === 7)).toBe(false);
-  });
-
-  it("only has times in the past and in order", () => {
-    for (const { times } of state.orders) {
-      const sequence = [times.new, times.preparing, times.ready, times.served].filter(
-        (t) => t !== undefined,
-      );
-      expect(sequence).toEqual([...sequence].sort((a, b) => a - b));
-      expect(Math.max(...sequence)).toBeLessThan(NOW);
-      expect(Math.min(...sequence)).toBeGreaterThan(state.openedAt);
-    }
-  });
-
-  it("gives the visitor a cart that can be sent as it is", () => {
-    const cart = sampleCart(state, CONTENT.menu);
-    expect(cart.map((l) => l.itemId)).toEqual(["koshari", "lemon-mint"]);
-    expect(keepOrderable(cart, CONTENT.menu)).toEqual(cart);
-    expect(errorOf(state, place("sample", 7, [...cart]))).toBeNull();
   });
 });

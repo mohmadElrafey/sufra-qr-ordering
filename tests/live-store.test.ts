@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DemoApi, Known } from "@/client/api";
+import type { Known, RestaurantApi } from "@/client/api";
 import { createLiveStore, POLL_MS } from "@/client/live-store";
 import type { Content } from "@/domain/content";
-import { applyCommand, type Command, type Restaurant } from "@/domain/restaurant";
+import { applyCommand, openRestaurant, type Command, type Restaurant } from "@/domain/restaurant";
 import type { FullSnapshot } from "@/shared/protocol";
 import { CONTENT, emptyRestaurant, line, move, NOW, place } from "./helpers";
 
@@ -12,23 +12,19 @@ function fakeServer(initial: Restaurant = emptyRestaurant()) {
   let version = 1;
   let published = { version: 0, content: CONTENT };
   const received: Command[] = [];
-  const network = { down: false, dropAnswers: 0, gone: false };
+  const network = { down: false, dropAnswers: 0, signedOut: false };
   const snapshot = (): FullSnapshot => ({ version, now: Date.now(), state, published });
-  const isCurrent = (known: Known) => known.demo === version && known.content === published.version;
+  const isCurrent = (known: Known) =>
+    known.restaurant === version && known.content === published.version;
   const offline = { ok: false, error: { code: "offline" } } as const;
 
-  const api: DemoApi = {
-    create: async (startOver) => {
+  const api: RestaurantApi = {
+    poll: async (known) => {
       if (network.down) return offline;
-      if (startOver) [state, version] = [initial, 1];
-      return { ok: true, value: { id: startOver ? "second" : "first", snapshot: snapshot() } };
-    },
-    poll: async (_, known) => {
-      if (network.down) return offline;
-      if (network.gone) return { ok: false, error: { code: "demo_not_found" } };
+      if (network.signedOut) return { ok: false, error: { code: "signed_out" } };
       return { ok: true, value: isCurrent(known) ? null : snapshot() };
     },
-    send: async (_, command) => {
+    send: async (command) => {
       if (network.down) return offline;
       received.push(command);
       const outcome = applyCommand(state, command, Date.now(), published.content);
@@ -48,12 +44,15 @@ function fakeServer(initial: Restaurant = emptyRestaurant()) {
   const publish = (content: Content) => {
     published = { version: published.version + 1, content };
   };
-  return { api, received, network, elsewhere, publish, orders: () => state.orders };
+  /** The store opens a new, empty day, and its versions start again. */
+  const newDay = () => {
+    [state, version] = [openRestaurant(state.openedAt + 24 * 60 * 60_000), 1];
+  };
+  return { api, received, network, elsewhere, publish, newDay, orders: () => state.orders };
 }
 
-const open = (server: ReturnType<typeof fakeServer>, id: string | null = null) =>
+const open = (server: ReturnType<typeof fakeServer>) =>
   createLiveStore({
-    id,
     api: server.api,
     snapshot: {
       version: 0,
@@ -74,14 +73,14 @@ afterEach(() => {
 });
 
 describe("live store", () => {
-  it("shows an order at once, even before the demo exists, and then confirms it", async () => {
+  it("shows an order at once and then confirms it", async () => {
     const server = fakeServer();
     const store = open(server);
     const sent = store.dispatch(place("a"));
     expect(store.getView().restaurant.orders).toHaveLength(1);
     expect(store.getView().sending.has("a")).toBe(true);
     expect(await sent).toBeNull();
-    expect(store.getView()).toMatchObject({ id: "first", connection: "live" });
+    expect(store.getView().connection).toBe("live");
     expect(store.getView().sending.size).toBe(0);
     expect(server.orders()).toHaveLength(1);
   });
@@ -98,7 +97,7 @@ describe("live store", () => {
 
   it("takes the order back and says why when the network stays down", async () => {
     const server = fakeServer();
-    const store = open(server, "first");
+    const store = open(server);
     server.network.down = true;
     const sent = store.dispatch(place("a"));
     await vi.runAllTimersAsync();
@@ -149,7 +148,7 @@ describe("live store", () => {
     stop();
   });
 
-  it("reports a lost connection, recovers, and stops for good once the demo has expired", async () => {
+  it("reports a lost connection, recovers, and stops asking once the session has ended", async () => {
     const server = fakeServer();
     const store = open(server);
     const stop = store.start();
@@ -161,9 +160,13 @@ describe("live store", () => {
     window.dispatchEvent(new Event("online"));
     await vi.advanceTimersByTimeAsync(10);
     expect(store.getView().connection).toBe("live");
-    server.network.gone = true;
+    server.network.signedOut = true;
     await vi.advanceTimersByTimeAsync(POLL_MS + 10);
-    expect(store.getView().connection).toBe("gone");
+    expect(store.getView().connection).toBe("signed_out");
+    server.network.signedOut = false;
+    server.elsewhere(place("later"));
+    await vi.advanceTimersByTimeAsync(POLL_MS * 20);
+    expect(store.getView().restaurant.orders).toHaveLength(0);
     stop();
   });
 
@@ -193,12 +196,17 @@ describe("live store", () => {
     expect(store.getView().restaurant.orders.map((o) => o.lines[0]?.name.en)).toEqual(["Mint tea"]);
   });
 
-  it("starts over with a new demo and forgets the old one", async () => {
+  it("moves to the next service day, whose versions start again", async () => {
     const server = fakeServer();
     const store = open(server);
+    const stop = store.start();
     await store.dispatch(place("a"));
-    expect(await store.startOver()).toBeNull();
-    expect(store.getView()).toMatchObject({ id: "second", generation: 1 });
+    await store.dispatch(place("b"));
+    server.newDay();
+    await vi.advanceTimersByTimeAsync(POLL_MS + 10);
     expect(store.getView().restaurant.orders).toHaveLength(0);
+    expect(await store.dispatch(place("c"))).toBeNull();
+    expect(store.getView().restaurant.orders.map((o) => o.number)).toEqual([1]);
+    stop();
   });
 });

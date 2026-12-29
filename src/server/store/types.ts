@@ -9,11 +9,15 @@ export type StoredContent = { document: unknown; version: number; savedAt: numbe
 export type StoreLimits = { liveDemos: number; demoLifetimeMs: number };
 
 /**
- * A demo restaurant is stored as one versioned document, and so is the content the owner edits. Times are passed in, never read from the
- * database clock, so both drivers behave the same and can be tested without waiting.
+ * The restaurant is stored as one versioned document that lives for a service day (the store calls
+ * such a document a demo), and so is the content the owner edits. Times are passed in, never read
+ * from the database clock, so both drivers behave the same and can be tested without waiting.
  */
 export interface Store {
-  /** Saves a new demo at version 1 and evicts those closest to expiry once over the cap. */
+  /**
+   * Saves a new demo at version 1 and evicts those closest to expiry once over the cap. Fails if a
+   * live one has this id, so two instances cannot both open the same day.
+   */
   create(id: string, state: Restaurant, now: number): Promise<void>;
   /** Expired demos read as missing, even before they are deleted. */
   read(id: string, now: number): Promise<StoredDemo | null>;

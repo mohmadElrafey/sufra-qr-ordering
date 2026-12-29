@@ -10,21 +10,20 @@ import {
   type ReactNode,
 } from "react";
 import { eventsBetween, type RestaurantEvent } from "@/domain/events";
-import type { FullSnapshot } from "@/shared/protocol";
-import { createDemoApi } from "./api";
+import type { FullSnapshot, Side } from "@/shared/protocol";
+import { createRestaurantApi } from "./api";
 import { createLiveStore, type LiveStore } from "./live-store";
 
 const LiveContext = createContext<LiveStore | null>(null);
 
 export function LiveProvider(props: {
-  id: string | null;
+  /** A guest's screen only ever receives that guest's own orders. */
+  side: Side;
   snapshot: FullSnapshot;
-  /** Set on a guest's own device, which only receives its table. */
-  table?: number;
   children: ReactNode;
 }) {
-  const { id, snapshot, table, children } = props;
-  const [store] = useState(() => createLiveStore({ id, snapshot, api: createDemoApi(table) }));
+  const { side, snapshot, children } = props;
+  const [store] = useState(() => createLiveStore({ snapshot, api: createRestaurantApi(side) }));
   useEffect(() => store.start(), [store]);
   return <LiveContext value={store}>{children}</LiveContext>;
 }
@@ -57,11 +56,7 @@ export function useRestaurantEvents(handler: (events: RestaurantEvent[]) => void
     let previous = store.getView();
     return store.subscribe(() => {
       const next = store.getView();
-      // Starting over replaces the restaurant; that is not news from the old one.
-      const events =
-        next.generation === previous.generation
-          ? eventsBetween(previous.restaurant, next.restaurant)
-          : [];
+      const events = eventsBetween(previous.restaurant, next.restaurant);
       previous = next;
       if (events.length > 0) onEvents(events);
     });

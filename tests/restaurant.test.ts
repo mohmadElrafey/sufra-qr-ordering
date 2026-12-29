@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { LIMITS } from "@/domain/limits";
-import { cleanNote, openOrders, viewForTable } from "@/domain/restaurant";
-import { emptyRestaurant, errorOf, line, MINUTE, move, NOW, place, run } from "./helpers";
+import { cleanNote, openOrders, tableOrders, viewForGuest } from "@/domain/restaurant";
+import {
+  call,
+  emptyRestaurant,
+  errorOf,
+  line,
+  ME,
+  MINUTE,
+  move,
+  NOW,
+  OTHER,
+  place,
+  placeAs,
+  run,
+} from "./helpers";
 
 describe("placing an order", () => {
   it("prices every line from the menu, ignoring anything the client adds", () => {
@@ -21,8 +34,8 @@ describe("placing an order", () => {
     ]);
   });
 
-  it("does not let another table reuse an order id", () => {
-    expect(errorOf(run(emptyRestaurant(), place("a", 7)), place("a", 8))).toBe("order_id_taken");
+  it("does not let another guest reuse an order id", () => {
+    expect(errorOf(run(emptyRestaurant(), place("a")), placeAs(OTHER, "a"))).toBe("order_id_taken");
   });
 
   it("names the sold-out items, and accepts them again once they are back", () => {
@@ -54,11 +67,26 @@ describe("placing an order", () => {
       "order_too_big",
     );
     expect(errorOf(emptyRestaurant(), place("a", 13))).toBe("unknown_table");
+  });
+
+  it("stops one guest from piling up open orders, without stopping the others", () => {
     const full = run(
       emptyRestaurant(),
-      ...Array.from({ length: LIMITS.ordersPerDemo }, (_, i) => place(`o${i}`)),
+      ...Array.from({ length: LIMITS.openOrdersPerGuest }, (_, i) => place(`o${i}`)),
     );
     expect(errorOf(full, place("one-more"))).toBe("too_many_orders");
+    expect(errorOf(full, placeAs(OTHER, "theirs"))).toBeNull();
+  });
+
+  it("takes no more orders once the day's limit is reached", () => {
+    const [order] = run(emptyRestaurant(), place("a")).orders;
+    if (!order) throw new Error("no order");
+    const orders = Array.from({ length: LIMITS.ordersPerDay }, (_, i) => ({
+      ...order,
+      id: `o${i}`,
+      guest: String(i).padStart(32, "0"),
+    }));
+    expect(errorOf({ ...emptyRestaurant(), orders }, place("one-more"))).toBe("too_many_orders");
   });
 
   it("cleans notes before they reach a ticket", () => {
@@ -119,17 +147,28 @@ describe("moving a ticket", () => {
 });
 
 describe("calls and the bill", () => {
-  const callBill = { type: "callStaff", callId: "c1", table: 7, kind: "bill" } as const;
+  const callBill = call("c1", "bill");
 
-  it("keeps one open call per table and kind", () => {
-    const call = { type: "callStaff", callId: "w1", table: 7, kind: "waiter" } as const;
+  it("keeps one open call per guest and kind", () => {
     const state = run(
       emptyRestaurant(),
-      call,
-      { ...call, callId: "w2" },
-      { ...call, callId: "w3", table: 8 },
+      call("w1", "waiter"),
+      call("w2", "waiter"),
+      call("w3", "waiter", OTHER),
     );
     expect(state.calls.map((c) => c.id)).toEqual(["w1", "w3"]);
+  });
+
+  it("lets a guest take back their own call for a waiter, and nobody else's", () => {
+    const state = run(emptyRestaurant(), call("w1", "waiter"), call("w2", "waiter", OTHER));
+    const cancelled = run(state, { type: "cancelCall", callId: "w1", guest: ME });
+    expect(cancelled.calls.map((c) => c.id)).toEqual(["w2"]);
+    expect(run(cancelled, { type: "cancelCall", callId: "w2", guest: ME })).toEqual(cancelled);
+  });
+
+  it("does not let a guest take back a request for the bill", () => {
+    const state = run(emptyRestaurant(), place("a"), callBill);
+    expect(run(state, { type: "cancelCall", callId: "c1", guest: ME })).toEqual(state);
   });
 
   it("has no bill to ask for before the first order", () => {
@@ -141,7 +180,7 @@ describe("calls and the bill", () => {
     expect(errorOf(state, { type: "closeCall", callId: "c1" })).toBe("orders_still_open");
   });
 
-  it("frees the table once paid, so the next guests start a new bill", () => {
+  it("starts a new bill for the guest once the old one is paid", () => {
     const served = [move("a", "preparing"), move("a", "ready"), move("a", "served")];
     const paid = run(
       emptyRestaurant(),
@@ -151,22 +190,51 @@ describe("calls and the bill", () => {
       { type: "closeCall", callId: "c1" },
       place("b"),
     );
-    expect(openOrders(paid, 7).map((o) => o.id)).toEqual(["b"]);
+    expect(openOrders(paid, ME).map((o) => o.id)).toEqual(["b"]);
     expect(paid.calls).toEqual([]);
     expect(errorOf(paid, { type: "undoMove", moveId: "a-served" })).toBe("cannot_undo");
   });
+
+  it("settles one guest's bill without touching another guest at the same table", () => {
+    const served = (id: string) => [move(id, "preparing"), move(id, "ready"), move(id, "served")];
+    const state = run(
+      emptyRestaurant(),
+      place("mine"),
+      placeAs(OTHER, "theirs"),
+      ...served("mine"),
+      callBill,
+      call("w", "waiter", OTHER),
+      { type: "closeCall", callId: "c1" },
+    );
+    expect(openOrders(state, ME)).toEqual([]);
+    expect(tableOrders(state, 7).map((o) => o.id)).toEqual(["theirs"]);
+    expect(state.calls.map((c) => c.id)).toEqual(["w"]);
+  });
 });
 
-it("shows a guest only their own table", () => {
+describe("what a guest's device receives", () => {
   const state = run(
     emptyRestaurant(),
-    place("mine", 7),
-    place("theirs", 8),
-    { type: "callStaff", callId: "w", table: 8, kind: "waiter" },
-    move("theirs", "preparing"),
+    place("mine"),
+    placeAs(OTHER, "same-table"),
+    placeAs(OTHER, "elsewhere", 8),
+    call("w", "waiter", OTHER),
+    move("same-table", "preparing"),
+    { type: "setSoldOut", itemId: "tea", soldOut: true },
   );
-  const view = viewForTable(state, 7);
-  expect(view.orders.map((o) => o.id)).toEqual(["mine"]);
-  expect(view.calls).toEqual([]);
-  expect(view.moves).toEqual([]);
+
+  it("holds only that guest's orders and calls, even for someone at the same table", () => {
+    const view = viewForGuest(state, ME);
+    expect(view.orders.map((o) => o.id)).toEqual(["mine"]);
+    expect(view.calls).toEqual([]);
+    expect(view.moves).toEqual([]);
+    expect(viewForGuest(state, OTHER).orders.map((o) => o.id)).toEqual(["same-table", "elsewhere"]);
+  });
+
+  it("holds nothing for a guest who has not ordered, but still what is sold out", () => {
+    const view = viewForGuest(state, "c".repeat(32));
+    expect(view.orders).toEqual([]);
+    expect(view.calls).toEqual([]);
+    expect(view.soldOut).toEqual(["tea"]);
+  });
 });

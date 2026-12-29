@@ -1,19 +1,16 @@
 import type { Content } from "@/domain/content";
 import { applyCommand, soldOutItems, type Command, type Restaurant } from "@/domain/restaurant";
 import type { ApiError, FullSnapshot, Snapshot } from "@/shared/protocol";
-import type { DemoApi } from "./api";
+import type { RestaurantApi } from "./api";
 
 export type Connection =
   | "live"
   /** Requests are failing; retrying by itself. */
   | "offline"
-  /** The demo is older than 24 hours or was evicted. */
-  | "gone"
-  /** The server refused to create a demo. */
-  | "failed";
+  /** The server no longer knows this screen (a staff session ended). It stops asking until reloaded. */
+  | "signed_out";
 
 export type LiveView = {
-  id: string | null;
   /** The server's state with this device's unconfirmed commands already applied. */
   restaurant: Restaurant;
   /** The restaurant's facts and menu as the owner last published them. */
@@ -24,8 +21,6 @@ export type LiveView = {
   sending: ReadonlySet<string>;
   connection: Connection;
   problem: ApiError | null;
-  /** Changes when the visitor starts over, so screens can reset themselves. */
-  generation: number;
 };
 
 export type LiveStore = ReturnType<typeof createLiveStore>;
@@ -42,23 +37,16 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Keeps one screen in step with the server. Commands show at once by running the same domain
  * function the server runs, then the server's answer replaces the guess.
  */
-export function createLiveStore(options: {
-  id: string | null;
-  snapshot: FullSnapshot;
-  api: DemoApi;
-}) {
+export function createLiveStore(options: { snapshot: FullSnapshot; api: RestaurantApi }) {
   const { api } = options;
-  let id = options.id;
   let server: Pick<Snapshot, "version" | "state"> = options.snapshot;
   let published = options.snapshot.published;
   let pending: readonly Pending[] = [];
   let connection: Connection = "live";
   let problem: ApiError | null = null;
-  let generation = 0;
 
   let clockOffset = options.snapshot.now - Date.now();
   let clock = options.snapshot.now;
-  let creating: Promise<ApiError | null> | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
@@ -75,7 +63,6 @@ export function createLiveStore(options: {
       return outcome.ok ? outcome.state : state;
     }, server.state);
     return {
-      id,
       restaurant,
       content,
       soldOut: soldOutItems(restaurant, content.menu),
@@ -84,7 +71,6 @@ export function createLiveStore(options: {
       ),
       connection,
       problem,
-      generation,
     };
   };
   let view = buildView();
@@ -96,7 +82,7 @@ export function createLiveStore(options: {
 
   const now = () => Date.now() + clockOffset;
 
-  const known = () => ({ demo: server.version, content: published.version });
+  const known = () => ({ restaurant: server.version, content: published.version });
 
   // Answers can arrive out of order; an older one must never undo a newer one. The restaurant and
   // the content change independently.
@@ -104,7 +90,9 @@ export function createLiveStore(options: {
     if (snapshot.published && snapshot.published.version > published.version) {
       published = snapshot.published;
     }
-    if (snapshot.version <= server.version) return;
+    // A new service day starts again at version 1, and must not be taken for an old answer.
+    const sameDay = snapshot.state.openedAt === server.state.openedAt;
+    if (sameDay && snapshot.version <= server.version) return;
     server = snapshot;
     clockOffset = snapshot.now - Date.now();
   };
@@ -116,34 +104,9 @@ export function createLiveStore(options: {
     emit();
   };
 
-  function ensureDemo(): Promise<ApiError | null> {
-    if (id) return Promise.resolve(null);
-    creating ??= api.create(false).then((reply) => {
-      creating = null;
-      if (!reply.ok) {
-        setConnection("failed", reply.error);
-        return reply.error;
-      }
-      id = reply.value.id;
-      accept(reply.value.snapshot);
-      connection = "live";
-      problem = null;
-      emit();
-      schedulePoll(POLL_MS);
-      return null;
-    });
-    return creating;
-  }
-
   async function deliver(command: Command): Promise<ApiError | null> {
-    const failed = await ensureDemo();
-    if (failed) return failed;
-    const target = id;
-    if (!target) return { code: "offline" };
-
     for (let attempt = 0; ; attempt++) {
-      const reply = await api.send(target, command, known());
-      if (id !== target) return null; // The visitor started over meanwhile.
+      const reply = await api.send(command, known());
       if (reply.ok) {
         accept(reply.value);
         return null;
@@ -153,7 +116,7 @@ export function createLiveStore(options: {
       const worthRetrying = reply.error.code === "offline" || reply.error.code === "busy";
       const delay = SEND_RETRY_MS[attempt];
       if (!worthRetrying || delay === undefined) {
-        if (reply.error.code === "demo_not_found") setConnection("gone");
+        if (reply.error.code === "signed_out") setConnection("signed_out");
         return reply.error;
       }
       await wait(delay);
@@ -183,11 +146,9 @@ export function createLiveStore(options: {
   }
 
   async function poll() {
-    const target = id;
-    if (!target) return;
-    const reply = await api.poll(target, known());
-    if (id !== target || !running) return;
-    if (!reply.ok && reply.error.code === "demo_not_found") return setConnection("gone");
+    const reply = await api.poll(known());
+    if (!running) return;
+    if (!reply.ok && reply.error.code === "signed_out") return setConnection("signed_out");
     if (!reply.ok) {
       failures += 1;
       // One slow answer is normal on mobile networks; only a second one is worth showing.
@@ -195,16 +156,16 @@ export function createLiveStore(options: {
       return schedulePoll(Math.min(POLL_MS * 2 ** failures, MAX_BACKOFF_MS));
     }
     failures = 0;
-    const before = known();
+    const before = { server, published };
     if (reply.value) accept(reply.value);
     if (connection !== "live") setConnection("live");
-    else if (server.version !== before.demo || published.version !== before.content) emit();
+    else if (server !== before.server || published !== before.published) emit();
     schedulePoll(POLL_MS);
   }
 
   function schedulePoll(delay: number) {
     clearTimeout(pollTimer);
-    if (!running || !id || connection === "gone" || document.visibilityState === "hidden") return;
+    if (!running || connection === "signed_out" || document.visibilityState === "hidden") return;
     pollTimer = setTimeout(poll, delay);
   }
 
@@ -216,32 +177,14 @@ export function createLiveStore(options: {
     };
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
-    void ensureDemo();
-    schedulePoll(POLL_MS);
+    // The page may have been drawn from a copy that was already a moment old.
+    schedulePoll(0);
     return () => {
       running = false;
       clearTimeout(pollTimer);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }
-
-  async function startOver(): Promise<ApiError | null> {
-    const reply = await api.create(true);
-    if (!reply.ok) return reply.error;
-    id = reply.value.id;
-    const { snapshot } = reply.value;
-    server = snapshot;
-    published = snapshot.published;
-    clockOffset = snapshot.now - Date.now();
-    pending = [];
-    failures = 0;
-    connection = "live";
-    problem = null;
-    generation += 1;
-    emit();
-    schedulePoll(POLL_MS);
-    return null;
   }
 
   return {
@@ -267,7 +210,5 @@ export function createLiveStore(options: {
     },
     dispatch,
     start,
-    startOver,
-    retry: ensureDemo,
   };
 }

@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { keepOrderable } from "@/domain/cart";
 import { toContent, type Content, type ContentDocument } from "@/domain/content";
 import { DEFAULT_DOCUMENT } from "@/domain/default-content";
 import {
@@ -10,15 +9,14 @@ import {
   removeCategory,
   removeItem,
 } from "@/domain/edit-document";
-import { allItems, findItem, fitChoices } from "@/domain/menu";
+import { findItem, fitChoices } from "@/domain/menu";
 import { soldOutItems } from "@/domain/restaurant";
-import { sampleCart, seedRestaurant } from "@/domain/seed";
 import { dayNumbers } from "@/domain/stats";
 import { parseWhole } from "@/client/whole-number";
 import { ORIGINAL, readPublished, saveContent } from "@/server/content";
 import { createMemoryStore } from "@/server/store/memory";
 import { CONTENT_LIMITS, documentSchema } from "@/shared/content-schema";
-import { CONTENT, emptyRestaurant, errorOf, line, NOW, place, run } from "./helpers";
+import { call, CONTENT, emptyRestaurant, errorOf, line, ME, NOW, place, run } from "./helpers";
 
 const item = (id: string) => {
   const found = DEFAULT_DOCUMENT.menu.flatMap((c) => c.items).find((i) => i.id === id);
@@ -200,7 +198,7 @@ describe("a menu that changes while the restaurant is open", () => {
   it("lets guests finish at a table that was removed, but seats nobody new there", () => {
     const small = { ...CONTENT, tables: 3 };
     const atNine = run(open, place("b", 9));
-    const bill = { type: "callStaff", callId: "c", table: 9, kind: "bill" } as const;
+    const bill = call("c", "bill", ME, 9);
     expect(errorOf(atNine, bill, small)).toBeNull();
     expect(errorOf(atNine, place("c", 10), small)).toBe("unknown_table");
   });
@@ -209,37 +207,6 @@ describe("a menu that changes while the restaurant is open", () => {
     const koshari = item("koshari");
     expect(fitChoices(koshari, ["gone", "onions"])).toEqual(["regular", "onions"]);
     expect(fitChoices(koshari, ["large", "regular"])).toEqual(["regular"]);
-  });
-});
-
-describe("a new demo on any valid menu", () => {
-  const onlyTea = toContent(withItem({}) as ContentDocument);
-  const changedKoshari = edited(
-    putItem({ ...item("koshari"), options: [] }, "mains"),
-    removeItem("shish"),
-  );
-  const cases: [string, Content][] = [
-    ["one dish and two tables", { ...onlyTea, tables: 2 }],
-    ["only sold-out dishes", toContent(withItem({ soldOut: true }) as ContentDocument)],
-    ["changed options and a missing dish", changedKoshari],
-    ["few tables", { ...CONTENT, tables: 5 }],
-    ["many tables", { ...CONTENT, tables: 60 }],
-  ];
-
-  it.each(cases)("is a working lunch service with %s", (_, content) => {
-    const state = seedRestaurant(NOW, "ar", content);
-    expect(state.orders).toHaveLength(20);
-    for (const order of state.orders) {
-      expect(order.lines.length).toBeGreaterThan(0);
-      expect(order.table).toBeLessThanOrEqual(content.tables);
-      expect(order.table).not.toBe(state.visitorTable);
-      expect(new Set(order.lines.map((l) => l.itemId)).size).toBe(order.lines.length);
-    }
-    const cart = sampleCart(state, content.menu);
-    expect(keepOrderable(cart, content.menu)).toEqual(cart);
-    expect(cart.length > 0).toBe(
-      allItems(content.menu).length > soldOutItems(state, content.menu).length,
-    );
   });
 });
 

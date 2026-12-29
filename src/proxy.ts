@@ -1,6 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { GUEST_COOKIE, GUEST_COOKIE_SECONDS, GUEST_HEADER } from "@/shared/guest";
+import { guestIdSchema } from "@/shared/protocol";
 
-/** Sets a fresh CSP nonce for every page. Next.js reads it from the request header and applies it. */
+const newGuestId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+
+/**
+ * Runs before every page. Sets a fresh CSP nonce, which Next.js reads from the request header and
+ * applies, and makes sure the browser has a guest id: orders belong to that id, so two visitors
+ * never see each other's.
+ */
 export function proxy(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
   const isDev = process.env.NODE_ENV === "development";
@@ -19,10 +30,24 @@ export function proxy(request: NextRequest) {
     "frame-ancestors 'none'",
   ].join("; ");
 
+  const known = guestIdSchema.safeParse(request.cookies.get(GUEST_COOKIE)?.value);
+  const guest = known.success ? known.data : newGuestId();
+
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("Content-Security-Policy", policy);
+  // Always overwritten, so the page never trusts a value the visitor sent.
+  requestHeaders.set(GUEST_HEADER, guest);
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", policy);
+  if (!known.success) {
+    response.cookies.set(GUEST_COOKIE, guest, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: !isDev,
+      maxAge: GUEST_COOKIE_SECONDS,
+      path: "/",
+    });
+  }
   return response;
 }
 

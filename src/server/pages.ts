@@ -1,12 +1,11 @@
 import "server-only";
 import { cache } from "react";
 import type { Published } from "@/domain/content";
-import type { Locale } from "@/domain/text";
-import { seedRestaurant } from "@/domain/seed";
-import { demoIdSchema, type FullSnapshot } from "@/shared/protocol";
+import { openRestaurant } from "@/domain/restaurant";
+import type { FullSnapshot } from "@/shared/protocol";
 import { ORIGINAL, readPublished } from "./content";
-import { toFullSnapshot } from "./http";
-import { rememberedDemoId } from "./session";
+import { readHouse } from "./house";
+import { toFullSnapshot, type Viewer } from "./http";
 import { getStore } from "./store";
 import type { Store } from "./store/types";
 
@@ -38,33 +37,15 @@ export const publishedContent = cache(
 );
 
 /**
- * A returning visitor gets their stored restaurant. Anyone else gets a seeded one that exists only
- * in this response; the browser then asks for a stored copy. The first paint is therefore never
- * empty, and crawlers or link previews never create demos.
+ * What a screen starts with. If the restaurant cannot be read in time the page opens on an empty
+ * one, and the browser's first poll brings the real state or says what is wrong.
  */
-export async function loadHome(
-  locale: Locale,
-): Promise<{ id: string | null; snapshot: FullSnapshot }> {
+export async function loadRestaurant(viewer: Viewer): Promise<FullSnapshot> {
   const now = Date.now();
-  const id = await rememberedDemoId();
-  // If the demo cannot be read, the browser's own request will fail too and explain it on the page.
-  const [published, demo] = await Promise.all([
+  const [published, house] = await Promise.all([
     publishedContent(),
-    id && readInTime((store) => store.read(id, now)),
+    readInTime((store) => readHouse(store, now)),
   ]);
-  if (id && demo) return { id, snapshot: toFullSnapshot(demo, published, now) };
-  const state = seedRestaurant(now, locale, published.content);
-  return { id: null, snapshot: { version: 0, now, state, published } };
-}
-
-/** Null when the link is malformed, expired or unknown. */
-export async function loadDemo(
-  rawId: string,
-  table?: number,
-): Promise<{ id: string; snapshot: FullSnapshot } | null> {
-  const id = demoIdSchema.safeParse(rawId);
-  if (!id.success) return null;
-  const now = Date.now();
-  const [demo, published] = await Promise.all([getStore().read(id.data, now), publishedContent()]);
-  return demo && { id: id.data, snapshot: toFullSnapshot(demo, published, now, table) };
+  if (house) return toFullSnapshot(house, published, now, viewer);
+  return { version: 0, now, state: openRestaurant(now), published };
 }

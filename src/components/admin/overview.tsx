@@ -17,7 +17,7 @@ function Row({ name, value }: { name: string; value: string }) {
 }
 
 /** What guests see at this moment, counted from the content itself. */
-export function Overview({ editor, liveDemos }: { editor: ContentEditor; liveDemos: number }) {
+export function Overview({ editor, ordersToday }: { editor: ContentEditor; ordersToday: number }) {
   const { format } = useI18n();
   const t = useAdminText();
   const { menu } = editor.document;
@@ -38,7 +38,7 @@ export function Overview({ editor, liveDemos }: { editor: ContentEditor; liveDem
         </div>
         <Row name={t.overview.soldOut} value={String(visible.filter((i) => i.soldOut).length)} />
         <Row name={t.overview.hidden} value={String(items.length - visible.length)} />
-        <Row name={t.overview.demos} value={String(liveDemos)} />
+        <Row name={t.overview.ordersToday} value={String(ordersToday)} />
         <Row
           name={t.overview.savedAt}
           value={savedAt === null ? t.overview.never : format.moment(savedAt)}

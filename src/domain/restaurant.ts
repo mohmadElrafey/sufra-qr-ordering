@@ -14,10 +14,10 @@ import { subtotalOf, unitPrice } from "./pricing";
 import { cleanText } from "./text";
 
 export type CallKind = "waiter" | "bill";
-export type TableCall = { id: string; table: number; kind: CallKind; at: number };
+export type TableCall = { id: string; guest: string; table: number; kind: CallKind; at: number };
 export type Move = { id: string; orderId: string; from: Status; to: Status };
 
-/** Everything that happens in one demo restaurant. */
+/** Everything that happens in the restaurant during one service day. */
 export type Restaurant = {
   openedAt: number;
   nextNumber: number;
@@ -28,16 +28,24 @@ export type Restaurant = {
   calls: readonly TableCall[];
   /** Recent kitchen moves, newest last. Only the newest can be undone. */
   moves: readonly Move[];
-  /** Set once a second device opens a table link. */
-  phoneJoinedAt: number | null;
-  /** Where the visitor sits on the home page. Fixed for life, even if the owner removes tables. */
-  visitorTable: number;
 };
+
+/** The restaurant at the start of a service day: nothing ordered, nothing sold out. */
+export const openRestaurant = (now: number): Restaurant => ({
+  openedAt: now,
+  nextNumber: 1,
+  orders: [],
+  soldOut: [],
+  restocked: [],
+  calls: [],
+  moves: [],
+});
 
 export type Command =
   | {
       type: "placeOrder";
       orderId: string;
+      guest: string;
       table: number;
       lines: readonly DraftLine[];
       /** The sum before VAT that the guest was shown. The order is refused if it is not that sum. */
@@ -47,9 +55,16 @@ export type Command =
   | { type: "undoMove"; moveId: string }
   | { type: "tickLine"; orderId: string; line: number; done: boolean }
   | { type: "setSoldOut"; itemId: string; soldOut: boolean }
-  | { type: "callStaff"; callId: string; table: number; kind: CallKind }
-  | { type: "closeCall"; callId: string }
-  | { type: "joinTable"; table: number };
+  | { type: "callStaff"; callId: string; guest: string; table: number; kind: CallKind }
+  /** A guest takes back their own call for a waiter. */
+  | { type: "cancelCall"; callId: string; guest: string }
+  /** The staff answered the call. Closing a bill call means it was paid. */
+  | { type: "closeCall"; callId: string };
+
+export type GuestCommand = Extract<Command, { guest: string }>;
+
+/** Guests order and call; everything else is the staff's work. */
+export const isGuestCommand = (command: Command): command is GuestCommand => "guest" in command;
 
 export type DomainError =
   | { code: "sold_out"; itemIds: string[] }
@@ -101,10 +116,10 @@ export function applyCommand(
       return setSoldOut(state, command, content.menu);
     case "callStaff":
       return callStaff(state, command, now, content);
+    case "cancelCall":
+      return cancelCall(state, command);
     case "closeCall":
       return closeCall(state, command.callId, now);
-    case "joinTable":
-      return state.phoneJoinedAt ? done(state) : done({ ...state, phoneJoinedAt: now });
   }
 }
 
@@ -116,13 +131,14 @@ function placeOrder(
   now: number,
   content: Content,
 ): Outcome {
-  const { orderId, table, lines, expected } = command;
+  const { orderId, guest, table, lines, expected } = command;
   if (!isTable(state, content, table)) return fail("unknown_table");
 
   const existing = state.orders.find((o) => o.id === orderId);
-  if (existing) return existing.table === table ? done(state) : fail("order_id_taken");
+  if (existing) return existing.guest === guest ? done(state) : fail("order_id_taken");
 
-  if (state.orders.length >= LIMITS.ordersPerDemo) return fail("too_many_orders");
+  if (state.orders.length >= LIMITS.ordersPerDay) return fail("too_many_orders");
+  if (openOrders(state, guest).length >= LIMITS.openOrdersPerGuest) return fail("too_many_orders");
   if (lines.length === 0) return fail("empty_order");
   const items = lines.reduce((sum, l) => sum + l.quantity, 0);
   if (lines.length > LIMITS.linesPerOrder || items > LIMITS.itemsPerOrder) {
@@ -144,6 +160,7 @@ function placeOrder(
   const order: Order = {
     id: orderId,
     number: state.nextNumber,
+    guest,
     table,
     lines: priced,
     status: "new",
@@ -251,13 +268,22 @@ function callStaff(
   now: number,
   content: Content,
 ): Outcome {
-  const { callId, table, kind } = command;
+  const { callId, guest, table, kind } = command;
   if (!isTable(state, content, table)) return fail("unknown_table");
-  if (state.calls.some((c) => c.id === callId || (c.table === table && c.kind === kind))) {
+  if (state.calls.some((c) => c.id === callId || (c.guest === guest && c.kind === kind))) {
     return done(state);
   }
-  if (kind === "bill" && openOrders(state, table).length === 0) return fail("nothing_to_pay");
-  return done({ ...state, calls: [...state.calls, { id: callId, table, kind, at: now }] });
+  if (kind === "bill" && openOrders(state, guest).length === 0) return fail("nothing_to_pay");
+  return done({ ...state, calls: [...state.calls, { id: callId, guest, table, kind, at: now }] });
+}
+
+/** Only a call for a waiter can be taken back, and only by the guest who made it. */
+function cancelCall(state: Restaurant, command: Of<"cancelCall">): Outcome {
+  const mine = (c: TableCall) =>
+    c.id === command.callId && c.guest === command.guest && c.kind === "waiter";
+  return done(
+    state.calls.some(mine) ? { ...state, calls: state.calls.filter((c) => !mine(c)) } : state,
+  );
 }
 
 function closeCall(state: Restaurant, callId: string, now: number): Outcome {
@@ -267,13 +293,13 @@ function closeCall(state: Restaurant, callId: string, now: number): Outcome {
     return done({ ...state, calls: state.calls.filter((c) => c.id !== callId) });
   }
 
-  // Closing a bill means it was paid: the table is free again and its orders leave the running bill.
-  const bill = openOrders(state, call.table);
+  // Closing a bill means it was paid: the guest's orders leave their running bill.
+  const bill = openOrders(state, call.guest);
   if (bill.some((o) => o.status !== "served")) return fail("orders_still_open");
   const paid = new Set(bill.map((o) => o.id));
   return done({
     ...state,
-    calls: state.calls.filter((c) => c.table !== call.table),
+    calls: state.calls.filter((c) => c.guest !== call.guest),
     orders: state.orders.map((o) => (paid.has(o.id) ? { ...o, settledAt: now } : o)),
     moves: state.moves.filter((m) => !paid.has(m.orderId)),
   });
@@ -283,25 +309,28 @@ function replaceOrder(state: Restaurant, order: Order): Restaurant {
   return { ...state, orders: state.orders.map((o) => (o.id === order.id ? order : o)) };
 }
 
-/** The unpaid orders of a table, oldest first: what its running bill is made of. */
-export function openOrders(state: Restaurant, table: number): Order[] {
+/** A guest's unpaid orders, oldest first: what their running bill is made of. */
+export function openOrders(state: Restaurant, guest: string): Order[] {
+  return state.orders.filter((o) => o.guest === guest && o.settledAt === null);
+}
+
+/** Every unpaid order at a table, whoever placed it: what the staff see there. */
+export function tableOrders(state: Restaurant, table: number): Order[] {
   return state.orders.filter((o) => o.table === table && o.settledAt === null);
 }
 
 /** Guests at a table the owner has just removed can still finish their visit. */
 export function isTable(state: Restaurant, content: Content, table: number): boolean {
   if (!Number.isInteger(table) || table < 1) return false;
-  return (
-    table <= content.tables || table === state.visitorTable || openOrders(state, table).length > 0
-  );
+  return table <= content.tables || tableOrders(state, table).length > 0;
 }
 
-/** What a guest's own device may receive: the shared menu state, but only their table's orders. */
-export function viewForTable(state: Restaurant, table: number): Restaurant {
+/** What a guest's own device may receive: the shared menu state, but only their own orders and calls. */
+export function viewForGuest(state: Restaurant, guest: string): Restaurant {
   return {
     ...state,
-    orders: openOrders(state, table),
-    calls: state.calls.filter((c) => c.table === table),
+    orders: openOrders(state, guest),
+    calls: state.calls.filter((c) => c.guest === guest),
     moves: [],
   };
 }

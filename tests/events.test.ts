@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { eventsBetween } from "@/domain/events";
-import { viewForTable } from "@/domain/restaurant";
-import { emptyRestaurant, move, place, run } from "./helpers";
+import { viewForGuest } from "@/domain/restaurant";
+import { call, emptyRestaurant, ME, move, OTHER, place, placeAs, run } from "./helpers";
 
 const types = (before: Parameters<typeof eventsBetween>[0], after: typeof before) =>
   eventsBetween(before, after).map((e) => e.type);
@@ -20,10 +20,10 @@ it("reports everything that happened between two polls", () => {
   });
   const after = run(
     before,
-    place("b", 8),
+    placeAs(OTHER, "b", 8),
     move("a", "preparing"),
     move("a", "ready"),
-    { type: "callStaff", callId: "w", table: 8, kind: "waiter" },
+    call("w", "waiter", OTHER, 8),
     { type: "setSoldOut", itemId: "mango", soldOut: true },
     { type: "setSoldOut", itemId: "tea", soldOut: false },
   );
@@ -43,11 +43,18 @@ it("reports a paid bill to the kitchen and to the guest, whose orders disappear"
     move("a", "preparing"),
     move("a", "ready"),
     move("a", "served"),
-    { type: "callStaff", callId: "c", table: 7, kind: "bill" },
+    call("c", "bill"),
   );
   const after = run(before, { type: "closeCall", callId: "c" });
   expect(types(before, after)).toEqual(["billPaid"]);
-  expect(types(viewForTable(before, 7), viewForTable(after, 7))).toEqual(["billPaid"]);
+  expect(types(viewForGuest(before, ME), viewForGuest(after, ME))).toEqual(["billPaid"]);
+  expect(types(viewForGuest(before, OTHER), viewForGuest(after, OTHER))).toEqual([]);
+});
+
+it("does not take the start of a new day for a paid bill", () => {
+  const before = run(emptyRestaurant(), place("a"), call("c", "bill"));
+  const nextDay = { ...emptyRestaurant(), openedAt: before.openedAt + 24 * 60 * 60_000 };
+  expect(types(viewForGuest(before, ME), viewForGuest(nextDay, ME))).toEqual([]);
 });
 
 it("does not take an order that could not be sent for a paid bill", () => {

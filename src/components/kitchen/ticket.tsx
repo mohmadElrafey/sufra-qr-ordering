@@ -30,8 +30,8 @@ function followTicket(ticket: HTMLElement, arrival: Arrival) {
 }
 
 /** A paper docket. It feeds out from under the rail when it arrives. */
-export function Ticket(props: { order: Order; arrival: Arrival; mine: boolean; kitchen: Kitchen }) {
-  const { order, mine, kitchen } = props;
+export function Ticket(props: { order: Order; arrival: Arrival; kitchen: Kitchen }) {
+  const { order, kitchen } = props;
   const { t } = useI18n();
   // Hiding and showing the kitchen on a small screen would otherwise play the animation again.
   const [arrived, setArrived] = useState(false);
@@ -54,11 +54,6 @@ export function Ticket(props: { order: Order; arrival: Arrival; mine: boolean; k
         >
           <div className="torn-edge bg-paper pb-3.5">
             <TicketHead order={order} />
-            {mine && (
-              <p className="mx-2.5 mt-2 rounded-sm border-2 border-tomato py-0.5 text-center text-sm font-bold leading-tight text-tomato">
-                {t.kitchen.yourOrder}
-              </p>
-            )}
             <ul className="px-2.5 py-1.5">
               {order.lines.map((line, i) => (
                 <TicketLine

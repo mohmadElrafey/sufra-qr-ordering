@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { SignOutButton } from "@/components/staff/sign-out-button";
 import { useState } from "react";
 import { OrderNumber } from "@/components/ui/order-number";
 import { useLive } from "@/client/live-context";
-import { CloseIcon, OpenIcon, PanIcon, SoundIcon, UndoIcon } from "@/components/ui/icons";
+import { CloseIcon, PanIcon, SoundIcon, UndoIcon } from "@/components/ui/icons";
 import { useErrorText } from "@/components/ui/error-text";
 import { LanguageSwitch } from "@/components/ui/language-switch";
 import { useI18n } from "@/i18n/provider";
@@ -14,12 +15,8 @@ import { ServedStrip } from "./served-strip";
 import { SoldOutDialog } from "./sold-out-dialog";
 import { useKitchen, type Kitchen } from "./use-kitchen";
 
-/** The whole kitchen screen. Lays itself out by its own width, so it works as half a page or a full one. */
-export function KitchenBoard(props: {
-  /** Tickets from this table are stamped as the visitor's own. */
-  ownTable?: number;
-  standalone?: boolean;
-}) {
+/** The whole kitchen screen, for the staff only. Lays itself out by its own width. */
+export function KitchenBoard() {
   const kitchen = useKitchen();
   const { t } = useI18n();
   const errorText = useErrorText();
@@ -27,11 +24,7 @@ export function KitchenBoard(props: {
 
   return (
     <div className="brushed-steel @container flex h-full flex-col">
-      <Toolbar
-        kitchen={kitchen}
-        standalone={props.standalone ?? false}
-        onSoldOut={() => setChoosingSoldOut(true)}
-      />
+      <Toolbar kitchen={kitchen} onSoldOut={() => setChoosingSoldOut(true)} />
       {kitchen.error && (
         <p
           role="alert"
@@ -49,7 +42,7 @@ export function KitchenBoard(props: {
         </p>
       )}
       <Calls kitchen={kitchen} />
-      <Rails kitchen={kitchen} ownTable={props.ownTable} />
+      <Rails kitchen={kitchen} />
       <ServedStrip kitchen={kitchen} />
       <p aria-live="polite" className="sr-only">
         {kitchen.announcement}
@@ -61,18 +54,17 @@ export function KitchenBoard(props: {
   );
 }
 
-function Toolbar(props: { kitchen: Kitchen; standalone: boolean; onSoldOut: () => void }) {
-  const { kitchen, standalone } = props;
+function Toolbar(props: { kitchen: Kitchen; onSoldOut: () => void }) {
+  const { kitchen } = props;
   const { t } = useI18n();
-  const { id, soldOut } = useLive();
+  const { soldOut } = useLive();
   const { lastMove, lastMoved } = kitchen;
   const button =
     "flex min-h-11 items-center gap-1.5 rounded-md px-2 font-semibold hover:bg-steel-100 disabled:opacity-45 disabled:hover:bg-transparent";
-  const Title = standalone ? "h1" : "h2";
 
   return (
     <div className="flex flex-wrap items-center gap-x-1 px-3 py-1.5 @max-lg:justify-between @5xl:px-5">
-      <Title className="me-auto text-2xl font-extrabold @max-lg:sr-only">{t.kitchen.title}</Title>
+      <h1 className="me-auto text-2xl font-extrabold @max-lg:sr-only">{t.kitchen.title}</h1>
       <button
         type="button"
         className={button}
@@ -107,22 +99,11 @@ function Toolbar(props: { kitchen: Kitchen; standalone: boolean; onSoldOut: () =
       >
         <SoundIcon on={kitchen.sound} />
       </button>
-      {standalone ? (
-        <LanguageSwitch />
-      ) : (
-        id && (
-          <Link
-            href={`/k/${id}`}
-            target="_blank"
-            prefetch={false}
-            className={button}
-            aria-label={t.kitchen.fullScreen}
-            title={t.kitchen.fullScreen}
-          >
-            <OpenIcon />
-          </Link>
-        )
-      )}
+      <Link href="/m" prefetch={false} className={button}>
+        {t.owner.title}
+      </Link>
+      <LanguageSwitch />
+      <SignOutButton className={button} />
     </div>
   );
 }

@@ -1,8 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-/** The dashboard's sign-in: one password and a signed cookie. Nothing here has a default value. */
+/**
+ * Signing in with one password and a signed cookie, for the owner's dashboard and for the staff
+ * screens. Nothing here has a default value.
+ */
 
-export type AdminConfig = { password: string; secret: string };
+export type Scope = "admin" | "kitchen";
+export type AdminConfig = { password: string; secret: string; scope: Scope };
 
 const PASSWORD_LENGTH = 12;
 const SECRET_LENGTH = 32;
@@ -12,17 +16,32 @@ export const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 export function readAdminConfig(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): AdminConfig | null {
-  const password = env.ADMIN_PASSWORD ?? "";
-  const secret = env.SESSION_SECRET ?? "";
+  return readConfig(env.ADMIN_PASSWORD, env.SESSION_SECRET, "admin");
+}
+
+/**
+ * The kitchen and the owner's view. Staff get their own password, so that they never hold the one
+ * that changes the menu; until it is set, the owner's password opens these screens too.
+ */
+export function readKitchenConfig(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): AdminConfig | null {
+  // A staff password that is set but too short closes the screens. Falling back then would open
+  // them with the owner's password while the staff's own one silently did nothing.
+  return readConfig(env.KITCHEN_PASSWORD || env.ADMIN_PASSWORD, env.SESSION_SECRET, "kitchen");
+}
+
+function readConfig(password = "", secret = "", scope: Scope): AdminConfig | null {
   if (password.length < PASSWORD_LENGTH || secret.length < SECRET_LENGTH) return null;
-  return { password, secret };
+  return { password, secret, scope };
 }
 
 const hmac = (key: string | Buffer, message: string) =>
   createHmac("sha256", key).update(message).digest();
 
-/** Depends on both values, so changing either one ends every session. */
-const sessionKey = ({ password, secret }: AdminConfig) => hmac(secret, `sufra-admin:${password}`);
+/** Depends on both values, so changing either one ends every session. A session of one scope is worthless in the other. */
+const sessionKey = ({ password, secret, scope }: AdminConfig) =>
+  hmac(secret, `sufra-${scope}:${password}`);
 
 /** Compares digests of equal length, so the time taken says nothing about the password. */
 export function passwordMatches(config: AdminConfig, attempt: string): boolean {

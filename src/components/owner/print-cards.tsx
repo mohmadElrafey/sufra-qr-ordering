@@ -26,7 +26,7 @@ export function PrintCards({ content, linkTo }: Props) {
             label={t.table(table)}
             className="mt-3 h-16 min-w-16 px-2 text-5xl"
           />
-          <QrCode value={linkTo(table)} label={t.invite.qr(table)} className="mt-3 size-[52mm]" />
+          <QrCode value={linkTo(table)} label={t.qr(table)} className="mt-3 size-[52mm]" />
           <p className="mt-2 text-xl font-bold">Scan to order</p>
           <p lang="ar" dir="rtl" className="text-xl font-bold">
             امسح الرمز واطلب

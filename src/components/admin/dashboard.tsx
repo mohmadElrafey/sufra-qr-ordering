@@ -17,7 +17,7 @@ import { useContent, type ContentEditor } from "./use-content";
 const HEADER_ITEM =
   "flex min-h-11 items-center gap-2 rounded-lg px-2 font-semibold hover:bg-enamel-shade";
 
-export function Dashboard(props: { initial: SavedContent; liveDemos: number }) {
+export function Dashboard(props: { initial: SavedContent; ordersToday: number }) {
   const { pick } = useI18n();
   const t = useAdminText();
   const router = useRouter();
@@ -58,7 +58,7 @@ export function Dashboard(props: { initial: SavedContent; liveDemos: number }) {
           </p>
         )}
         <div className="space-y-10">
-          <Overview editor={editor} liveDemos={props.liveDemos} />
+          <Overview editor={editor} ordersToday={props.ordersToday} />
           <Facts editor={editor} />
         </div>
         <div className="space-y-12">

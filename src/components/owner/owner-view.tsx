@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useLive } from "@/client/live-context";
 import { useOrigin } from "@/client/use-browser";
-import { ConnectionBanner } from "@/components/demo/connection-banner";
+import { SignOutButton } from "@/components/staff/sign-out-button";
+import { ConnectionBanner } from "@/components/ui/connection-banner";
 import { UndoIcon } from "@/components/ui/icons";
 import { LanguageSwitch } from "@/components/ui/language-switch";
 import { useI18n } from "@/i18n/provider";
@@ -13,9 +14,9 @@ import { TableList } from "./table-list";
 
 export function OwnerView() {
   const { t, pick } = useI18n();
-  const { id, restaurant, content } = useLive();
+  const { restaurant, content } = useLive();
   const origin = useOrigin();
-  const linkTo = (table: number) => `${origin ?? ""}/t/${id}/${table}`;
+  const linkTo = (table: number) => `${origin ?? ""}/t/${table}`;
 
   return (
     <>
@@ -29,7 +30,7 @@ export function OwnerView() {
             </h1>
             <div className="ms-auto flex items-center">
               <Link
-                href="/"
+                href="/k"
                 prefetch={false}
                 className="flex min-h-11 items-center gap-2 rounded-lg px-2 font-semibold hover:bg-enamel-shade"
               >
@@ -37,6 +38,7 @@ export function OwnerView() {
                 {t.owner.back}
               </Link>
               <LanguageSwitch />
+              <SignOutButton className="flex min-h-11 items-center rounded-lg px-2 font-semibold hover:bg-enamel-shade" />
             </div>
           </div>
         </header>

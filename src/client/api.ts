@@ -1,17 +1,16 @@
 import type { Command } from "@/domain/restaurant";
-import type { ApiError, CreatedBody, ErrorBody, Snapshot } from "@/shared/protocol";
+import type { ApiError, ErrorBody, Side, Snapshot } from "@/shared/protocol";
 
 export type Failure = { error: ApiError; snapshot?: Snapshot };
 export type Reply<T> = { ok: true; value: T } | ({ ok: false } & Failure);
 
 /** The versions a screen has now. */
-export type Known = { demo: number; content: number };
+export type Known = { restaurant: number; content: number };
 
-export interface DemoApi {
-  create(startOver: boolean): Promise<Reply<CreatedBody>>;
+export interface RestaurantApi {
   /** `null` means nothing changed since what the screen already has. */
-  poll(id: string, known: Known): Promise<Reply<Snapshot | null>>;
-  send(id: string, command: Command, known: Known): Promise<Reply<Snapshot>>;
+  poll(known: Known): Promise<Reply<Snapshot | null>>;
+  send(command: Command, known: Known): Promise<Reply<Snapshot>>;
 }
 
 const OFFLINE: Reply<never> = { ok: false, error: { code: "offline" } };
@@ -43,18 +42,15 @@ const post = (body: unknown): RequestInit => ({
 const required = <T>(reply: Reply<T | null>): Reply<T> =>
   reply.ok ? (reply.value === null ? OFFLINE : { ok: true, value: reply.value }) : reply;
 
-/** `table` limits every answer to what that table's guest may see. */
-export function createDemoApi(table?: number): DemoApi {
-  const view = ({ content }: Known) =>
-    `?content=${content}${table === undefined ? "" : `&table=${table}`}`;
+/** `side` says whose screen this is. The server answers a guest with that guest's orders only. */
+export function createRestaurantApi(side: Side): RestaurantApi {
+  const view = ({ content }: Known) => `?side=${side}&content=${content}`;
   return {
-    create: async (startOver) =>
-      required(await request<CreatedBody>("/api/demo", post({ startOver }))),
-    poll: (id, known) =>
-      request<Snapshot>(`/api/demo/${id}${view(known)}`, {
-        headers: { "If-None-Match": `"${known.demo}-${known.content}"` },
+    poll: (known) =>
+      request<Snapshot>(`/api/restaurant${view(known)}`, {
+        headers: { "If-None-Match": `"${known.restaurant}-${known.content}"` },
       }),
-    send: async (id, command, known) =>
-      required(await request<Snapshot>(`/api/demo/${id}/commands${view(known)}`, post(command))),
+    send: async (command, known) =>
+      required(await request<Snapshot>(`/api/restaurant/commands${view(known)}`, post(command))),
   };
 }

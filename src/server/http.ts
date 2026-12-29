@@ -2,15 +2,15 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { Published } from "@/domain/content";
-import { viewForTable } from "@/domain/restaurant";
-import type { ApiError, ErrorBody, FullSnapshot, Snapshot, View } from "@/shared/protocol";
+import { viewForGuest } from "@/domain/restaurant";
+import type { ApiError, ErrorBody, FullSnapshot, Snapshot } from "@/shared/protocol";
 import { StorageNotConfigured } from "./store";
 import type { StoredDemo } from "./store/types";
 
 const STATUS_CODES: Partial<Record<ApiError["code"], number>> = {
   bad_request: 400,
-  demo_not_found: 404,
-  too_many_demos: 429,
+  signed_out: 401,
+  too_many_requests: 429,
   storage_unavailable: 503,
   storage_missing: 503,
   busy: 503,
@@ -18,14 +18,17 @@ const STATUS_CODES: Partial<Record<ApiError["code"], number>> = {
 
 export const NO_STORE = { "Cache-Control": "private, no-store" };
 
+/** Whose screen an answer is for: one guest's, or the staff's, who see everything. */
+export type Viewer = { guest: string } | "staff";
+
 /** Everything a screen needs to start. */
 export function toFullSnapshot(
   demo: StoredDemo,
   published: Published,
   now: number,
-  table?: number,
+  viewer: Viewer,
 ): FullSnapshot {
-  const state = table === undefined ? demo.state : viewForTable(demo.state, table);
+  const state = viewer === "staff" ? demo.state : viewForGuest(demo.state, viewer.guest);
   return { version: demo.version, now, state, published };
 }
 
@@ -34,10 +37,11 @@ export function toSnapshot(
   demo: StoredDemo,
   published: Published,
   now: number,
-  view: View,
+  viewer: Viewer,
+  knownContent?: number,
 ): Snapshot {
-  const full = toFullSnapshot(demo, published, now, view.table);
-  return view.content === published.version ? { ...full, published: undefined } : full;
+  const full = toFullSnapshot(demo, published, now, viewer);
+  return knownContent === published.version ? { ...full, published: undefined } : full;
 }
 
 export function sendJson<T>(body: T, headers: Record<string, string> = {}): NextResponse<T> {
@@ -59,7 +63,7 @@ export function sendStorageError(error: unknown): NextResponse<ErrorBody> {
 }
 
 /** The rate limiter needs to tell visitors apart, not to know who they are. */
-export function visitorKey(purpose: "create" | "sign-in", headers: Headers): string {
+export function visitorKey(purpose: "guest" | "order" | "sign-in", headers: Headers): string {
   const address = headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   return `${purpose}:${createHash("sha256").update(address).digest("base64url").slice(0, 24)}`;
 }

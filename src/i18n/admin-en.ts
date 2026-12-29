@@ -62,7 +62,7 @@ export const adminEn = {
     dishes: "Dishes on the menu",
     soldOut: "Sold out from the start",
     hidden: "Hidden dishes",
-    demos: "Visitor demos alive now",
+    ordersToday: "Orders today",
     savedAt: "Last change",
     never: "None, this is the original",
   },

@@ -1,24 +1,24 @@
 import { toContent, type Content } from "@/domain/content";
 import { DEFAULT_DOCUMENT } from "@/domain/default-content";
 import type { DraftLine } from "@/domain/orders";
-import { applyCommand, type Command, type Restaurant } from "@/domain/restaurant";
+import {
+  applyCommand,
+  openRestaurant,
+  type CallKind,
+  type Command,
+  type Restaurant,
+} from "@/domain/restaurant";
 
 export const NOW = Date.UTC(2026, 0, 15, 13, 0, 0);
 export const MINUTE = 60_000;
 
 export const CONTENT: Content = toContent(DEFAULT_DOCUMENT);
 
-export const emptyRestaurant = (): Restaurant => ({
-  openedAt: NOW,
-  nextNumber: 1,
-  orders: [],
-  soldOut: [],
-  restocked: [],
-  calls: [],
-  moves: [],
-  phoneJoinedAt: null,
-  visitorTable: 7,
-});
+/** Two guests, as the proxy would name them. */
+export const ME = "a".repeat(32);
+export const OTHER = "b".repeat(32);
+
+export const emptyRestaurant = (): Restaurant => openRestaurant(NOW);
 
 export const line = (itemId: string, over: Partial<DraftLine> = {}): DraftLine => ({
   itemId,
@@ -52,7 +52,20 @@ export const place = (
   table = 7,
   lines: DraftLine[] = [line("salad")],
   expected?: number,
-): Command => ({ type: "placeOrder", orderId, table, lines, expected });
+  guest = ME,
+): Command => ({ type: "placeOrder", orderId, guest, table, lines, expected });
+
+/** An order by a guest other than the default one. */
+export const placeAs = (guest: string, orderId: string, table = 7): Command =>
+  place(orderId, table, undefined, undefined, guest);
+
+export const call = (callId: string, kind: CallKind, guest = ME, table = 7): Command => ({
+  type: "callStaff",
+  callId,
+  guest,
+  table,
+  kind,
+});
 
 export const move = (orderId: string, to: "preparing" | "ready" | "served"): Command => ({
   type: "moveOrder",

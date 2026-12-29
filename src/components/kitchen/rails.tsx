@@ -14,7 +14,7 @@ type RailStatus = (typeof RAILS)[number];
 const place = (order: Order) => `${order.id}:${order.status}`;
 
 /** Three rails side by side; on a narrow screen one at a time, chosen with the buttons on top. */
-export function Rails({ kitchen, ownTable }: { kitchen: Kitchen; ownTable?: number }) {
+export function Rails({ kitchen }: { kitchen: Kitchen }) {
   const { t } = useI18n();
   const { orders } = useLive().restaurant;
   const [shown, setShown] = useState<RailStatus>("new");
@@ -65,7 +65,6 @@ export function Rails({ kitchen, ownTable }: { kitchen: Kitchen; ownTable?: numb
                     key={order.id}
                     order={order}
                     arrival={arrivalOf(order)}
-                    mine={order.table === ownTable}
                     kitchen={kitchen}
                   />
                 ))}

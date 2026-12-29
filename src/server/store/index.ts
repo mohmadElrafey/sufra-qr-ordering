@@ -15,7 +15,10 @@ export class StorageNotConfigured extends Error {
   }
 }
 
-// Kept on globalThis so that hot reloading in development does not wipe the demos.
+/** The store keeps a document for one service day. A few spare places cost nothing. */
+const STORE_LIMITS = { liveDemos: 4, demoLifetimeMs: LIMITS.dayMs };
+
+// Kept on globalThis so that hot reloading in development does not wipe the restaurant.
 const holder = globalThis as typeof globalThis & { sufraStore?: Store };
 
 export function getStore(): Store {
@@ -29,7 +32,7 @@ function openStore(): Store {
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_MEMORY_STORE !== "1") {
     throw new StorageNotConfigured();
   }
-  return createMemoryStore(LIMITS);
+  return createMemoryStore(STORE_LIMITS);
 }
 
 function openPostgres(connectionString: string): Store {
@@ -47,6 +50,6 @@ function openPostgres(connectionString: string): Store {
       query: async (sql, params) => ({ rows: (await pool.query(sql, params)).rows }),
       exec: (sql) => pool.query(sql),
     },
-    LIMITS,
+    STORE_LIMITS,
   );
 }

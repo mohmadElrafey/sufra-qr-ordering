@@ -57,7 +57,7 @@ export function createCartStore(initial: Cart) {
       save();
       emit();
     },
-    /** Called once the demo has an id; a cart saved earlier for that table wins. */
+    /** Called once the page is in the browser; a cart saved earlier for that table wins. */
     attach(storageKey: string) {
       key = storageKey;
       const saved = load(storageKey);

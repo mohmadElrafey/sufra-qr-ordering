@@ -1,4 +1,4 @@
-import { upgradeRestaurant } from "@/domain/upgrade";
+import type { Restaurant } from "@/domain/restaurant";
 import type { Store, StoredDemo, StoreLimits } from "./types";
 
 type Row = { json: string; version: number; expiresAt: number };
@@ -19,6 +19,7 @@ export function createMemoryStore(limits: StoreLimits): Store {
     async create(id, state, now) {
       for (const [key, row] of demos) if (row.expiresAt <= now) demos.delete(key);
       for (const [key, window] of hits) if (window.endsAt <= now) hits.delete(key);
+      if (demos.has(id)) throw new Error(`"${id}" is already stored`);
       demos.set(id, {
         json: JSON.stringify(state),
         version: 1,
@@ -30,7 +31,7 @@ export function createMemoryStore(limits: StoreLimits): Store {
 
     async read(id, now): Promise<StoredDemo | null> {
       const row = live(id, now);
-      return row && { state: upgradeRestaurant(JSON.parse(row.json)), version: row.version };
+      return row && { state: JSON.parse(row.json) as Restaurant, version: row.version };
     },
 
     async readVersions(id, now) {

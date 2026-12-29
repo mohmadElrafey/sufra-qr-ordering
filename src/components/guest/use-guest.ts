@@ -19,13 +19,13 @@ import { useCart } from "./use-cart";
 
 export type Guest = ReturnType<typeof useGuest>;
 
-/** Everything a guest at one table can see and do. */
-export function useGuest(table: number, initialCart: Cart) {
+/** Everything one guest can see and do: their own cart, orders and calls, at the table they sit at. */
+export function useGuest(guestId: string, table: number) {
   const store = useLiveStore();
   const { t, pick } = useI18n();
-  const { id, restaurant, content, soldOut, sending } = useLive();
+  const { restaurant, content, soldOut, sending } = useLive();
   const { menu } = content;
-  const { cart, update } = useCart(id, table, initialCart);
+  const { cart, update } = useCart(table);
   const [error, setError] = useState<ApiError | null>(null);
   // Kept until the order is accepted, so pressing send again after a failure repeats the same order.
   const attempt = useRef<{ cart: Cart; orderId: string } | null>(null);
@@ -49,9 +49,9 @@ export function useGuest(table: number, initialCart: Cart) {
     }),
   );
 
-  const orders = openOrders(restaurant, table);
+  const orders = openOrders(restaurant, guestId);
   const callOf = (kind: CallKind) =>
-    restaurant.calls.find((c) => c.table === table && c.kind === kind);
+    restaurant.calls.find((c) => c.guest === guestId && c.kind === kind);
 
   async function send() {
     if (cart.length === 0) return;
@@ -64,6 +64,7 @@ export function useGuest(table: number, initialCart: Cart) {
     const result = store.dispatch({
       type: "placeOrder",
       orderId,
+      guest: guestId,
       table,
       lines: submitted,
       expected: totals.subtotal,
@@ -82,11 +83,13 @@ export function useGuest(table: number, initialCart: Cart) {
   }
 
   async function call(kind: CallKind) {
-    setError(await store.dispatch({ type: "callStaff", callId: newId(), table, kind }));
+    setError(
+      await store.dispatch({ type: "callStaff", callId: newId(), guest: guestId, table, kind }),
+    );
   }
 
   async function cancelCall(callId: string) {
-    setError(await store.dispatch({ type: "closeCall", callId }));
+    setError(await store.dispatch({ type: "cancelCall", callId, guest: guestId }));
   }
 
   return {

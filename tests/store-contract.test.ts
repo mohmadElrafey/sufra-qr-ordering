@@ -1,17 +1,20 @@
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { seedRestaurant } from "@/domain/seed";
-import { createDemo, executeCommand } from "@/server/demos";
+import { executeCommand, readHouse } from "@/server/house";
 import { createMemoryStore } from "@/server/store/memory";
 import { createPostgresStore, type SqlClient } from "@/server/store/postgres";
-import type { Restaurant } from "@/domain/restaurant";
 import { DEFAULT_DOCUMENT } from "@/domain/default-content";
 import type { Store, StoreLimits } from "@/server/store/types";
-import { CONTENT, MINUTE, move, NOW, place } from "./helpers";
+import { emptyRestaurant, MINUTE, move, NOW, OTHER, place, placeAs, run } from "./helpers";
 
 const DAY = 24 * 60 * MINUTE;
 const limits: StoreLimits = { liveDemos: 3, demoLifetimeMs: DAY };
-const state = seedRestaurant(NOW, "ar", CONTENT);
+const state = run(
+  emptyRestaurant(),
+  place("s1", 1),
+  placeAs(OTHER, "s2", 2),
+  move("s1", "preparing"),
+);
 
 const database = new PGlite();
 const client: SqlClient = {
@@ -21,9 +24,6 @@ const client: SqlClient = {
   exec: (sql) => database.exec(sql),
 };
 afterAll(() => database.close());
-
-const without = (value: object, ...keys: string[]) =>
-  Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
 
 const versionOf = async (store: Store, id: string, now: number) =>
   (await store.readVersions(id, now))?.demo ?? null;
@@ -49,6 +49,14 @@ describe.each(drivers)("%s store", (_, open) => {
     await store.create("a", state, NOW);
     expect(await store.read("a", NOW)).toEqual({ state, version: 1 });
     expect(await versionOf(store, "a", NOW)).toBe(1);
+  });
+
+  it("does not save over a document that is still alive, but does once it has expired", async () => {
+    await store.create("a", state, NOW);
+    await expect(store.create("a", emptyRestaurant(), NOW + 1)).rejects.toThrow();
+    expect((await store.read("a", NOW + 1))?.state).toEqual(state);
+    await store.create("a", emptyRestaurant(), NOW + DAY);
+    expect((await store.read("a", NOW + DAY))?.state.orders).toEqual([]);
   });
 
   it("knows nothing about other ids", async () => {
@@ -120,22 +128,6 @@ describe.each(drivers)("%s store", (_, open) => {
     expect(await store.countDemos(NOW + DAY)).toBe(1);
   });
 
-  it("opens a demo that was stored before the menu could be edited", async () => {
-    const orders = state.orders.map((order) => ({
-      ...order,
-      lines: order.lines.map((line) => without(line, "name", "options", "art")),
-    }));
-    const old = {
-      ...without(state, "restocked", "visitorTable"),
-      orders,
-      soldOut: ["rice-pudding", "tea"],
-    } as unknown as Restaurant;
-    await store.create("old", old, NOW);
-    expect((await store.read("old", NOW))?.state).toEqual({ ...state, soldOut: ["tea"] });
-    const sent = await executeCommand(store, "old", place("o1"), NOW);
-    expect(sent.result).toBe("ok");
-  });
-
   it("counts hits per key and starts again in the next window", async () => {
     const start = Math.ceil(NOW / MINUTE) * MINUTE;
     expect(await store.countHit("x", MINUTE, start)).toBe(1);
@@ -144,41 +136,34 @@ describe.each(drivers)("%s store", (_, open) => {
     expect(await store.countHit("x", MINUTE, start + MINUTE)).toBe(1);
   });
 
-  it("gives each visitor their own unguessable demo and limits how many", async () => {
-    const ids = new Set<string>();
-    for (let i = 0; i < 20; i++) {
-      const created = await createDemo(store, "visitor", "en", NOW);
-      expect(created?.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
-      if (created) ids.add(created.id);
-    }
-    expect(ids.size).toBe(20);
-    expect(await createDemo(store, "visitor", "en", NOW)).toBeNull();
-    expect(await createDemo(store, "someone-else", "en", NOW)).not.toBeNull();
+  it("opens the day on the first request and a new, empty one a day later", async () => {
+    expect(await readHouse(store, NOW)).toEqual({ state: emptyRestaurant(), version: 1 });
+    await executeCommand(store, place("o1"), NOW);
+    expect((await readHouse(store, NOW + DAY - 1)).state.orders).toHaveLength(1);
+    const nextDay = await readHouse(store, NOW + DAY);
+    expect(nextDay).toMatchObject({ version: 1, state: { openedAt: NOW + DAY, orders: [] } });
   });
 
-  it("loses no order when many tables send at the same moment", async () => {
-    await store.create("a", state, NOW);
+  it("loses no order when many guests send at the same moment, also the first of the day", async () => {
+    const guests = Array.from({ length: 6 }, (_, i) => String(i).repeat(32));
     const sent = await Promise.all(
-      Array.from({ length: 6 }, (_, i) => executeCommand(store, "a", place(`o${i}`, i + 1), NOW)),
+      guests.map((guest, i) => executeCommand(store, placeAs(guest, `o${i}`, i + 1), NOW)),
     );
     expect(sent.map((s) => s.result)).toEqual(Array(6).fill("ok"));
-    const saved = await store.read("a", NOW);
-    const added = saved?.state.orders.slice(state.orders.length) ?? [];
-    expect(new Set(added.map((o) => o.number)).size).toBe(6);
-    expect(saved?.version).toBe(7);
+    const saved = await readHouse(store, NOW);
+    expect(new Set(saved.state.orders.map((o) => o.number)).size).toBe(6);
+    expect(saved.version).toBe(7);
   });
 
   it("does not write when a command is repeated, and reports broken rules with the current state", async () => {
-    await store.create("a", state, NOW);
-    await executeCommand(store, "a", place("o1"), NOW);
-    await executeCommand(store, "a", place("o1"), NOW);
-    expect(await versionOf(store, "a", NOW)).toBe(2);
-    expect(await executeCommand(store, "a", move("o1", "served"), NOW)).toMatchObject({
+    await executeCommand(store, place("o1"), NOW);
+    await executeCommand(store, place("o1"), NOW);
+    expect((await readHouse(store, NOW)).version).toBe(2);
+    expect(await executeCommand(store, move("o1", "served"), NOW)).toMatchObject({
       result: "rejected",
       error: { code: "already_moved" },
       demo: { version: 2 },
     });
-    expect(await executeCommand(store, "gone", place("o1"), NOW)).toEqual({ result: "missing" });
   });
 });
 

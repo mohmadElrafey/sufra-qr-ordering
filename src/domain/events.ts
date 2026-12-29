@@ -14,6 +14,8 @@ const added = (before: readonly string[], after: readonly string[]) =>
 /** What happened between two states, however many steps lie in between (a poll can skip several). */
 export function eventsBetween(before: Restaurant, after: Restaurant): RestaurantEvent[] {
   if (before === after) return [];
+  // A new service day is an empty board, not a row of events: nobody paid, nothing was served.
+  if (before.openedAt !== after.openedAt) return [];
   const known = new Map(before.orders.map((o) => [o.id, o]));
   const orders = after.orders.flatMap<RestaurantEvent>((order) => {
     const old = known.get(order.id);

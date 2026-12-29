@@ -8,7 +8,7 @@ import { formatElapsed } from "@/domain/tickets";
 import { useI18n } from "@/i18n/provider";
 import type { Kitchen } from "./use-kitchen";
 
-/** Tables that want a person: they pressed the bell or asked to pay. */
+/** Guests who want a person: they pressed the bell or asked to pay. */
 export function Calls({ kitchen }: { kitchen: Kitchen }) {
   const { t, format } = useI18n();
   const now = useNow();
@@ -20,7 +20,7 @@ export function Calls({ kitchen }: { kitchen: Kitchen }) {
       {calls.map((call) => {
         const isBill = call.kind === "bill";
         const bill = totalsFor(
-          openOrders(kitchen.restaurant, call.table).flatMap((o) => o.lines),
+          openOrders(kitchen.restaurant, call.guest).flatMap((o) => o.lines),
           vatPercent,
         );
         return (

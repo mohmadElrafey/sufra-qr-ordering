@@ -5,7 +5,7 @@ import { Plaque } from "@/components/ui/plaque";
 import { QrCode } from "@/components/ui/qr-code";
 import { tableNumbers, type Content } from "@/domain/content";
 import { totalsFor } from "@/domain/pricing";
-import { openOrders, type Restaurant } from "@/domain/restaurant";
+import { tableOrders, type Restaurant } from "@/domain/restaurant";
 import { useI18n } from "@/i18n/provider";
 
 type Props = { restaurant: Restaurant; content: Content; linkTo: (table: number) => string };
@@ -56,7 +56,7 @@ function TableRow(props: {
 }) {
   const { table, restaurant, vatPercent, link } = props;
   const { t, format } = useI18n();
-  const orders = openOrders(restaurant, table);
+  const orders = tableOrders(restaurant, table);
   const call = restaurant.calls.find((c) => c.table === table);
   const total = totalsFor(
     orders.flatMap((o) => o.lines),
@@ -65,7 +65,7 @@ function TableRow(props: {
 
   return (
     <li className="flex items-center gap-3 border-b border-line py-3">
-      <QrCode value={link} label={t.invite.qr(table)} className="size-20 shrink-0" />
+      <QrCode value={link} label={t.qr(table)} className="size-20 shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <Plaque number={table} label={t.table(table)} className="h-8 min-w-8 px-1 text-lg" />

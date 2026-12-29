@@ -6,6 +6,7 @@ import { MessagePage } from "@/components/ui/message-page";
 import { LanguageSwitch } from "@/components/ui/language-switch";
 import { adminAccess } from "@/server/admin";
 import { fromStored } from "@/server/content";
+import { readHouse } from "@/server/house";
 import { requestLocale } from "@/server/session";
 import { getStore } from "@/server/store";
 
@@ -19,11 +20,8 @@ export async function generateMetadata(): Promise<Metadata> {
 async function load() {
   try {
     const store = getStore();
-    const [stored, liveDemos] = await Promise.all([
-      store.readContent(),
-      store.countDemos(Date.now()),
-    ]);
-    return { initial: fromStored(stored), liveDemos };
+    const [stored, house] = await Promise.all([store.readContent(), readHouse(store, Date.now())]);
+    return { initial: fromStored(stored), ordersToday: house.state.orders.length };
   } catch (error) {
     console.error(error);
     return null;
