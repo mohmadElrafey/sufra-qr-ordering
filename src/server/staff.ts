@@ -17,6 +17,11 @@ const COOKIE_OPTIONS = {
   secure: process.env.NODE_ENV === "production",
   path: "/",
 } as const;
+/**
+ * A demo session is open to anyone, so there is nothing for a strict cookie to protect, and the
+ * link to it is followed from other sites: a strict cookie would not reach the kitchen that way.
+ */
+const DEMO_COOKIE_OPTIONS = { ...COOKIE_OPTIONS, sameSite: "lax" } as const;
 
 /**
  * Whether this browser may see every order and work the kitchen: with a session from the staff's
@@ -34,7 +39,8 @@ export const isStaff = async (): Promise<boolean> => (await staffAccess()) === "
 
 export async function startStaffSession(config: AdminConfig): Promise<void> {
   const token = createToken(config, Date.now());
-  (await cookies()).set(COOKIE, token, { ...COOKIE_OPTIONS, maxAge: SESSION_MS / 1000 });
+  const options = config.scope === "demo" ? DEMO_COOKIE_OPTIONS : COOKIE_OPTIONS;
+  (await cookies()).set(COOKIE, token, { ...options, maxAge: SESSION_MS / 1000 });
 }
 
 /** False on a server that does not run the public demo: then nothing was started. */

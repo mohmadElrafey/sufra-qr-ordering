@@ -17,14 +17,20 @@ vi.mock("server-only", () => ({}));
 
 /** One browser's cookies. Each test switches between browsers by swapping the jar. */
 type Jar = Map<string, string>;
-const browser = vi.hoisted(() => ({ jar: new Map<string, string>() }));
+const browser = vi.hoisted(() => ({
+  jar: new Map<string, string>(),
+  sameSite: new Map<string, string | undefined>(),
+}));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => {
       const value = browser.jar.get(name);
       return value === undefined ? undefined : { value };
     },
-    set: (name: string, value: string) => void browser.jar.set(name, value),
+    set: (name: string, value: string, options?: { sameSite?: string }) => {
+      browser.jar.set(name, value);
+      browser.sameSite.set(name, options?.sameSite);
+    },
   }),
   headers: async () => new Headers(),
 }));
@@ -242,8 +248,10 @@ describe("the demo link into the kitchen", () => {
     await as(guestBrowser(ME), () => sendCommand("guest", place("a")));
     const jar: Jar = new Map();
     const response = await as(jar, follow);
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain('url=/kitchen"');
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(`${SITE}/kitchen`);
+    // Followed from another site, so the cookie has to survive the way to the kitchen.
+    expect(browser.sameSite.get("sufra_staff")).toBe("lax");
     expect(await as(jar, () => read("staff"))).toEqual({ status: 200, orders: ["a"] });
     expect((await as(jar, () => sendCommand("staff", move("a", "preparing")))).status).toBe(200);
 
@@ -255,6 +263,7 @@ describe("the demo link into the kitchen", () => {
   it("does not end the sessions of staff who signed in with the password", async () => {
     vi.stubEnv("KITCHEN_DEMO", "1");
     const staff = await staffBrowser();
+    expect(browser.sameSite.get("sufra_staff")).toBe("strict");
     vi.stubEnv("KITCHEN_DEMO", "");
     expect((await as(staff, () => read("staff"))).status).toBe(200);
   });

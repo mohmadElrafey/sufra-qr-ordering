@@ -59,6 +59,8 @@ describe("opening the link", () => {
     return join(request, { params: Promise.resolve({ token: value }) });
   };
   const live = () => createGuestToken(ME, Date.now(), env) ?? "";
+  /** The same link with another first character, whatever that character was. */
+  const changed = (link: string) => (link.startsWith("A") ? "B" : "A") + link.slice(1);
 
   it("makes this browser that guest and shows the menu", async () => {
     const response = await open(live());
@@ -68,7 +70,7 @@ describe("opening the link", () => {
   });
 
   it.each([
-    ["changed", () => open(`A${live().slice(1).replace(/^A/, "B")}`)],
+    ["changed", () => open(changed(live()))],
     ["a day old", () => open(token)],
     ["followed from another site", () => open(live(), { "sec-fetch-site": "cross-site" })],
   ])("changes nothing when it is %s, and says the code does not work", async (_, follow) => {
