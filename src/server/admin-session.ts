@@ -5,7 +5,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * screens. Nothing here has a default value.
  */
 
-export type Scope = "admin" | "kitchen";
+export type Scope = "admin" | "kitchen" | "demo";
 export type AdminConfig = { password: string; secret: string; scope: Scope };
 
 const PASSWORD_LENGTH = 12;
@@ -29,6 +29,19 @@ export function readKitchenConfig(
   // A staff password that is set but too short closes the screens. Falling back then would open
   // them with the owner's password while the staff's own one silently did nothing.
   return readConfig(env.KITCHEN_PASSWORD || env.ADMIN_PASSWORD, env.SESSION_SECRET, "kitchen");
+}
+
+/**
+ * The open door to the kitchen for a public demo: a session without a password, for anyone who
+ * follows the demo link. It exists only while KITCHEN_DEMO is "1", so removing that ends every
+ * such session at once, and it never opens the dashboard.
+ */
+export function readDemoConfig(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): AdminConfig | null {
+  const secret = env.SESSION_SECRET ?? "";
+  if (env.KITCHEN_DEMO !== "1" || secret.length < SECRET_LENGTH) return null;
+  return { password: "", secret, scope: "demo" };
 }
 
 function readConfig(password = "", secret = "", scope: Scope): AdminConfig | null {

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as send } from "@/app/api/restaurant/commands/route";
 import { GET as poll } from "@/app/api/restaurant/route";
 import { DELETE as signOut, POST as signIn } from "@/app/api/staff/session/route";
+import { GET as demoLink } from "@/app/kitchen/demo/route";
 import type { Command } from "@/domain/restaurant";
 import { LIMITS } from "@/domain/limits";
 import { readJson } from "@/server/http";
@@ -38,6 +39,7 @@ beforeEach(() => {
   vi.stubEnv("KITCHEN_PASSWORD", PASSWORD);
   vi.stubEnv("ADMIN_PASSWORD", "");
   vi.stubEnv("SESSION_SECRET", "s".repeat(32));
+  vi.stubEnv("KITCHEN_DEMO", "");
 });
 
 const guestBrowser = (guest: string): Jar => new Map([[GUEST_COOKIE, guest]]);
@@ -200,6 +202,40 @@ describe("the staff's sign-in", () => {
     const jar: Jar = new Map();
     expect((await as(jar, () => staffSignIn(PASSWORD))).status).not.toBe(200);
     expect((await as(jar, () => read("staff"))).status).toBe(401);
+  });
+});
+
+describe("the demo link into the kitchen", () => {
+  const follow = () => demoLink(new NextRequest(`${SITE}/kitchen/demo`));
+
+  it("leads to the sign-in and opens nothing on a server without the public demo", async () => {
+    const jar: Jar = new Map();
+    const response = await as(jar, follow);
+    expect(response.headers.get("location")).toBe(`${SITE}/kitchen`);
+    expect(jar.size).toBe(0);
+    expect((await as(jar, () => read("staff"))).status).toBe(401);
+  });
+
+  it("lets a visitor work the kitchen without a password while the demo is on, and no longer", async () => {
+    vi.stubEnv("KITCHEN_DEMO", "1");
+    await as(guestBrowser(ME), () => sendCommand("guest", place("a")));
+    const jar: Jar = new Map();
+    const response = await as(jar, follow);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('url=/kitchen"');
+    expect(await as(jar, () => read("staff"))).toEqual({ status: 200, orders: ["a"] });
+    expect((await as(jar, () => sendCommand("staff", move("a", "preparing")))).status).toBe(200);
+
+    vi.stubEnv("KITCHEN_DEMO", "");
+    expect((await as(jar, () => read("staff"))).status).toBe(401);
+    expect((await as(jar, () => sendCommand("staff", move("a", "ready")))).status).toBe(401);
+  });
+
+  it("does not end the sessions of staff who signed in with the password", async () => {
+    vi.stubEnv("KITCHEN_DEMO", "1");
+    const staff = await staffBrowser();
+    vi.stubEnv("KITCHEN_DEMO", "");
+    expect((await as(staff, () => read("staff"))).status).toBe(200);
   });
 });
 

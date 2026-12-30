@@ -63,7 +63,10 @@ export function sendStorageError(error: unknown): NextResponse<ErrorBody> {
 }
 
 /** The rate limiter needs to tell visitors apart, not to know who they are. */
-export function visitorKey(purpose: "guest" | "order" | "sign-in", headers: Headers): string {
+export function visitorKey(
+  purpose: "guest" | "order" | "staff" | "sign-in",
+  headers: Headers,
+): string {
   const address = headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   return `${purpose}:${createHash("sha256").update(address).digest("base64url").slice(0, 24)}`;
 }

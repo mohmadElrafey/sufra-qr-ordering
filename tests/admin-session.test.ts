@@ -3,6 +3,7 @@ import {
   createToken,
   passwordMatches,
   readAdminConfig,
+  readDemoConfig,
   readKitchenConfig,
   SESSION_MS,
   tokenIsValid,
@@ -48,6 +49,32 @@ describe("configuration", () => {
     expect(read(password)).toBeNull();
     expect(read("elevenchars", secret)).toBeNull();
     expect(read(password, "s".repeat(31))).toBeNull();
+  });
+});
+
+describe("the public demo's door to the kitchen", () => {
+  const secret = "s".repeat(32);
+
+  it("is closed unless it is switched on, and needs the secret", () => {
+    expect(readDemoConfig({ SESSION_SECRET: secret })).toBeNull();
+    expect(readDemoConfig({ KITCHEN_DEMO: "true", SESSION_SECRET: secret })).toBeNull();
+    expect(readDemoConfig({ KITCHEN_DEMO: "1" })).toBeNull();
+    expect(readDemoConfig({ KITCHEN_DEMO: "1", SESSION_SECRET: secret })).toMatchObject({
+      scope: "demo",
+    });
+  });
+
+  it("gives a session that opens neither the dashboard nor a password session's place", () => {
+    const demo = readDemoConfig({ KITCHEN_DEMO: "1", SESSION_SECRET: secret });
+    if (!demo) throw new Error("no demo");
+    const token = createToken(demo, NOW);
+    expect(tokenIsValid(demo, token, NOW)).toBe(true);
+    for (const scope of ["admin", "kitchen"] as const) {
+      expect(tokenIsValid({ password: "", secret, scope }, token, NOW)).toBe(false);
+      expect(tokenIsValid({ password: "correct horse battery", secret, scope }, token, NOW)).toBe(
+        false,
+      );
+    }
   });
 });
 

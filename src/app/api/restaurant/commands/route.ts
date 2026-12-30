@@ -52,8 +52,15 @@ export async function POST(request: NextRequest) {
       if (await overTheLimit(store, command.data, request.headers, now)) {
         return sendError({ code: "too_many_requests" });
       }
-    } else if (!(await isStaff())) {
-      return sendError({ code: "signed_out" });
+    } else {
+      if (!(await isStaff())) return sendError({ code: "signed_out" });
+      // The demo link lets anyone in, so the kitchen has a budget too.
+      const sent = await store.countHit(
+        visitorKey("staff", request.headers),
+        LIMITS.guestWindowMs,
+        now,
+      );
+      if (sent > LIMITS.staffActionsPerWindow) return sendError({ code: "too_many_requests" });
     }
 
     const execution = await executeCommand(store, command.data, now);

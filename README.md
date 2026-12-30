@@ -66,9 +66,10 @@ To scan the code with a real phone during development, start with `DEV_ORIGIN=<y
 | `ALLOW_MEMORY_STORE` | `1` allows production without a database, for a single process only. |
 | `ADMIN_PASSWORD` | Password of `/admin`, at least 12 characters. |
 | `KITCHEN_PASSWORD` | Password of the kitchen and the owner's view (`/kitchen`, `/m`), at least 12 characters. Optional: while it is empty, `ADMIN_PASSWORD` opens them too. |
+| `KITCHEN_DEMO` | `1` opens `/kitchen/demo`: a link that starts a kitchen session without a password, for a public demo. Leave it empty for a real restaurant. |
 | `SESSION_SECRET` | Signs the sessions and the visitors' own QR codes, at least 32 random characters (`openssl rand -hex 32`). Without it the home page shows no code. |
 
-`/admin`, `/kitchen` and `/m` stay closed until a password and the secret are set. Changing either one signs everybody out. A staff session does not open `/admin`, even when both use the same password. The session is a signed, HttpOnly, SameSite=Strict cookie for 7 days; every write checks it and the `Origin` header on the server. Sign-in allows 8 attempts per address and 60 in total in 10 minutes. The page is not linked from the site and is not indexed.
+`/admin`, `/kitchen` and `/m` stay closed until a password and the secret are set. Changing either one signs everybody out. A staff session does not open `/admin`, even when both use the same password, and neither does a session from the demo link. Removing `KITCHEN_DEMO` ends every demo session at once. The session is a signed, HttpOnly, SameSite=Strict cookie for 7 days; every write checks it and the `Origin` header on the server. Sign-in allows 8 attempts per address and 60 in total in 10 minutes. The page is not linked from the site and is not indexed.
 
 Without a database or `ALLOW_MEMORY_STORE`, a production server says so in its log and on the page. `vercel.json` places functions in Frankfurt; keep the database in the same region.
 
@@ -76,5 +77,6 @@ Without a database or `ALLOW_MEMORY_STORE`, a production server says so in its l
 
 - The restaurant and its original menu are invented. The board starts empty; every ticket on it was sent by a visitor.
 - A guest is a browser, not an account: clearing cookies starts a new guest, and the old orders stay with the kitchen. The staff share one password. A real product would give each staff member a login and each table a signed link.
+- On the live demo the kitchen is also open through `/kitchen/demo` without a password, so that a visitor can follow an order to the other side. A real restaurant would leave that off.
 - "Paid" settles that guest's bill; no payment is taken.
 - Limits: one service day of 24 hours, 150 orders a day, 6 unpaid orders per guest, 40 calls waiting at a time, 12 new orders per address in an hour, 30 guest actions per address in 10 minutes, 30 items per order, 120 dishes in 15 sections.
