@@ -2,8 +2,9 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { Published } from "@/domain/content";
-import { viewForGuest } from "@/domain/restaurant";
+import { viewForGuest, viewForStaff } from "@/domain/restaurant";
 import type { ApiError, ErrorBody, FullSnapshot, Snapshot } from "@/shared/protocol";
+import { guestAliases } from "./guest-alias";
 import { StorageNotConfigured } from "./store";
 import type { StoredDemo } from "./store/types";
 
@@ -28,7 +29,10 @@ export function toFullSnapshot(
   now: number,
   viewer: Viewer,
 ): FullSnapshot {
-  const state = viewer === "staff" ? demo.state : viewForGuest(demo.state, viewer.guest);
+  const state =
+    viewer === "staff"
+      ? viewForStaff(demo.state, guestAliases())
+      : viewForGuest(demo.state, viewer.guest);
   return { version: demo.version, now, state, published };
 }
 

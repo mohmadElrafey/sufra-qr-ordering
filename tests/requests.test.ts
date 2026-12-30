@@ -109,6 +109,27 @@ describe("who sees which orders", () => {
     expect(await as(jar, () => read("staff"))).toEqual({ status: 401, orders: [] });
   });
 
+  it("never tells the staff's screen who a guest is", async () => {
+    await as(guestBrowser(ME), () => sendCommand("guest", place("a")));
+    await as(guestBrowser(ME), () => sendCommand("guest", call("c", "bill")));
+    await as(guestBrowser(OTHER), () => sendCommand("guest", placeAs(OTHER, "b")));
+
+    const response = await as(await staffBrowser(), () =>
+      poll(new NextRequest(`${SITE}/api/restaurant?side=staff`)),
+    );
+    const text = await response.text();
+    expect(text).not.toContain(ME);
+    expect(text).not.toContain(OTHER);
+
+    const { state } = JSON.parse(text) as Snapshot;
+    const [mine, theirs] = state.orders.map((o) => o.guest);
+    expect(mine).not.toBe(theirs);
+    // The kitchen still knows whose bill a call is for.
+    expect(state.calls.map((c) => c.guest)).toEqual([mine]);
+    // The name on the staff's screen is not a way in.
+    expect(await as(guestBrowser(mine!), () => read("guest"))).toEqual({ status: 200, orders: [] });
+  });
+
   it("answers a browser without a guest cookie with nothing", async () => {
     expect(await as(new Map(), () => read("guest"))).toEqual({ status: 401, orders: [] });
   });

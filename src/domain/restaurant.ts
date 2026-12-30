@@ -337,3 +337,15 @@ export function viewForGuest(state: Restaurant, guest: string): Restaurant {
     moves: [],
   };
 }
+
+/**
+ * What a staff screen may receive: every order and call, with each guest under another name. A
+ * guest's id is what makes a browser that guest, so it leaves the server for no one else.
+ */
+export function viewForStaff(state: Restaurant, aliasOf: (guest: string) => string): Restaurant {
+  return {
+    ...state,
+    orders: state.orders.map((order) => ({ ...order, guest: aliasOf(order.guest) })),
+    calls: state.calls.map((call) => ({ ...call, guest: aliasOf(call.guest) })),
+  };
+}
